@@ -33,7 +33,11 @@ tracks what is open and the order to take it in.
   `$PREFIX/bin`, aborts with nothing half-installed on any failure. README
   documents the one-liner. A termux-packages recipe remains a later step
   (2026-12-01)
-- [ ] Test that a static Linux arm64 build runs correctly on Android (DNS and certificate paths), or build natively in Termux for releases
+- [x] Test that a static Linux arm64 build runs correctly on Android (DNS and certificate paths), or build natively in Termux for releases
+  — v0.2.1 verified on a real device: installed through the one-line script
+  (checksum verified), `mexaroot -version` reports 0.2.1, `mexarootd` starts
+  and serves after the `faccessat2`/seccomp fix described in the CHANGELOG
+  (2026-12-01)
 
 ### Security and pairing
 
@@ -78,7 +82,8 @@ remote use.
 ## Device verification needed
 
 - The Windows service recipe and shell on Windows (the service protocol is now implemented; the recipe itself still needs a run on real hardware)
-- A static Linux arm64 binary running in Termux
+- A static Linux arm64 binary running in Termux — done for v0.2.1 (Android 15
+  device, one-line install, daemon boots after the faccessat2 fix)
 - Proroot options and the guest environment baseline on real hardware
 - Behaviour of the wake lock and runit service across a reboot
 
