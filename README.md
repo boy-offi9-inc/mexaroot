@@ -36,7 +36,16 @@ PC ──SSH tunnel──▶ mexarootd (Termux)
 
 ## Install
 
-Download a prebuilt release from the
+On Termux, one line — no Go toolchain needed. It resolves the latest release,
+verifies the SHA-256 against `checksums.txt`, and installs both binaries into
+`$PREFIX/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/boy-offi9-inc/mexaroot/main/scripts/install-termux.sh | sh
+```
+
+Pin a version with `MEXAROOT_VERSION=v0.2.0 sh`. Anywhere else, download a
+prebuilt release from the
 [Releases page](https://github.com/boy-offi9-inc/mexaroot/releases) — archives for
 linux/amd64, linux/arm64, darwin/arm64 and windows/amd64, each containing both
 `mexaroot` (client) and `mexarootd` (daemon), plus a `checksums.txt` to verify

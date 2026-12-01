@@ -22,6 +22,11 @@ version bumps.
   contents) instead of the org default.
 
 ### Added
+- Termux install script: `scripts/install-termux.sh` — resolves the latest
+  release (or `MEXAROOT_VERSION`), verifies the SHA-256 against
+  `checksums.txt`, installs both binaries into `$PREFIX/bin`, and aborts
+  before writing anything on download or checksum failure. Documented as the
+  one-line Termux install in the README.
 - Pairing flow: `mexarootd -pair` prints a QR code plus the same offer as a
   `mexaroot://pair?host=…&secret=…` URI. `mexaroot pair <uri>` consumes the
   offer (single use, TTL-bound, constant-time checked) and saves the minted,

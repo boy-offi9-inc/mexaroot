@@ -27,7 +27,12 @@ tracks what is open and the order to take it in.
 
 ### Installation
 
-- [ ] Termux package: a recipe for the Termux package repository, or a documented install script, so a phone does not need a Go toolchain
+- [x] Termux install script: `scripts/install-termux.sh` — one line on a phone,
+  no Go toolchain. Resolves the latest release (or `MEXAROOT_VERSION`), verifies
+  the SHA-256 against `checksums.txt`, installs `mexaroot` + `mexarootd` into
+  `$PREFIX/bin`, aborts with nothing half-installed on any failure. README
+  documents the one-liner. A termux-packages recipe remains a later step
+  (2026-12-01)
 - [ ] Test that a static Linux arm64 build runs correctly on Android (DNS and certificate paths), or build natively in Termux for releases
 
 ### Security and pairing
