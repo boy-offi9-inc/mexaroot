@@ -56,6 +56,17 @@ version bumps.
   the daemon like any native service instead of failing with error 1053
   (ADR 0014).
 
+### Fixed
+
+- Termux crash at startup: the daemon died with `SIGSYS: bad system call` on
+  Android because Go 1.26's `exec.LookPath` reaches the filesystem through
+  `faccessat2` (arm64 syscall 439), which Termux's seccomp filter does not
+  allow. The wake-lock lookup triggered it before the listener ever started.
+  Executable lookups now walk the PATH with `os.Stat`
+  (`internal/executil`), which only uses allowed syscalls; a re-built arm64
+  binary contains no reachable `faccessat2` call (verified against the
+  disassembly).
+
 ### Changed
 
 - Project health: govulncheck runs in CI (plus a manual run today reports no

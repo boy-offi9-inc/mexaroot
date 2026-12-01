@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/boy-offi9-inc/mexaroot/internal/executil"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -139,7 +139,7 @@ func (r *Runtime) StartSession(_ context.Context, req runtimes.SessionRequest) (
 }
 
 func (r *Runtime) state() runtimes.State {
-	if _, err := exec.LookPath(r.cfg.Binary); err != nil {
+	if _, err := executil.Find(r.cfg.Binary); err != nil {
 		return runtimes.StateUnavailable
 	}
 	if r.cfg.RootfsRoot != "" {

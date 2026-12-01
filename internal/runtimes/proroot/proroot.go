@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/boy-offi9-inc/mexaroot/internal/executil"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -56,7 +56,7 @@ func DefaultConfig() Config {
 }
 
 func Available(cfg Config) bool {
-	_, err := exec.LookPath(binaryOrDefault(cfg))
+	_, err := executil.Find(binaryOrDefault(cfg))
 	return err == nil
 }
 
@@ -124,7 +124,7 @@ func (r *Runtime) StartSession(_ context.Context, req runtimes.SessionRequest) (
 }
 
 func (r *Runtime) state() runtimes.State {
-	if _, err := exec.LookPath(r.binary); err != nil {
+	if _, err := executil.Find(r.binary); err != nil {
 		return runtimes.StateUnavailable
 	}
 	info, err := os.Stat(r.rootfs)

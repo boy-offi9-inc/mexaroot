@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/boy-offi9-inc/mexaroot/internal/executil"
 )
 
 const (
@@ -67,7 +69,7 @@ func (l *Lock) Release() error {
 }
 
 func run(name string) error {
-	path, err := exec.LookPath(name)
+	path, err := executil.Find(name)
 	if err != nil {
 		return ErrUnavailable
 	}
