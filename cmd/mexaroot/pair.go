@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/boy-offi9-inc/mexaroot/internal/auth"
+	"github.com/boy-offi9-inc/mexaroot/internal/client"
 	"github.com/boy-offi9-inc/mexaroot/internal/ui"
 )
 
@@ -23,6 +24,7 @@ type pairURI struct {
 	Host   string // scheme + host[:port] the daemon advertises
 	Secret string
 	Name   string // suggested device name, may be empty
+	TLSFP  string // daemon certificate fingerprint to pin, empty for plain http
 }
 
 func parsePairURI(raw string) (pairURI, error) {
@@ -39,7 +41,7 @@ func parsePairURI(raw string) (pairURI, error) {
 	if host == "" || secret == "" {
 		return pairURI{}, errors.New("pairing URI is missing host or secret")
 	}
-	return pairURI{Host: host, Secret: secret, Name: q.Get("name")}, nil
+	return pairURI{Host: host, Secret: secret, Name: q.Get("name"), TLSFP: q.Get("tls")}, nil
 }
 
 // pairEndpoint converts the advertised host into the /pair endpoint URL.
@@ -97,6 +99,9 @@ func pairCommand(ctx context.Context, args []string, out, errOut ui.Styler) (int
 	if err != nil {
 		return 1, err
 	}
+	if parsed.TLSFP != "" {
+		endpoint = strings.Replace(endpoint, "http://", "https://", 1)
+	}
 	body, _ := json.Marshal(map[string]string{"secret": parsed.Secret, "name": *name})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -105,7 +110,7 @@ func pairCommand(ctx context.Context, args []string, out, errOut ui.Styler) (int
 	req.Header.Set("Content-Type", "application/json")
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := pairingClient(parsed).Do(req)
 	if err != nil {
 		return 1, fmt.Errorf("reach the daemon at %s: %w (is it running, and are you on the same tunnel?)", endpoint, err)
 	}
@@ -140,10 +145,35 @@ func pairCommand(ctx context.Context, args []string, out, errOut ui.Styler) (int
 			return 1, err
 		}
 		fmt.Fprintf(stdout, "token saved to %s — try: mexaroot runtimes\n", path)
+		if parsed.TLSFP != "" {
+			fpPath := fingerprintPath(path)
+			if err := os.WriteFile(fpPath, []byte(parsed.TLSFP+"\n"), 0o600); err != nil {
+				return 1, fmt.Errorf("save pinned fingerprint: %w", err)
+			}
+			fmt.Fprintf(stdout, "pinned daemon fingerprint saved to %s (connections use TLS)\n", fpPath)
+		}
 	} else {
 		fmt.Fprintf(stdout, "\n%s\n", answer.Token)
+		if parsed.TLSFP != "" {
+			fmt.Fprintf(stdout, "(pin this fingerprint for future connections: %s)\n", parsed.TLSFP)
+		}
 	}
 	return 0, nil
+}
+
+// fingerprintPath sits next to the token file so a token and its pinned
+// daemon stay together.
+func fingerprintPath(tokenPath string) string {
+	return filepath.Join(filepath.Dir(tokenPath), "fingerprint")
+}
+
+// pairingClient picks the HTTP client for the /pair POST: pinned-TLS when
+// the offer carries a fingerprint, default otherwise.
+func pairingClient(parsed pairURI) *http.Client {
+	if parsed.TLSFP == "" {
+		return http.DefaultClient
+	}
+	return client.PinnedHTTPClient(parsed.TLSFP)
 }
 
 // flagsFirstPair hoists flag tokens ahead of positionals so

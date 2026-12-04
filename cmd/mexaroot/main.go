@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 
 	"github.com/boy-offi9-inc/mexaroot/internal/auth"
 	"github.com/boy-offi9-inc/mexaroot/internal/client"
@@ -108,7 +109,8 @@ func run(opts options, fs *flag.FlagSet, args []string, out, errOut ui.Styler) (
 		return 1, err
 	}
 
-	c, err := client.Connect(ctx, opts.url, secret, "mexaroot/"+version.VersionString())
+	url, pin := effectiveURL(opts.url, opts.token, opts.tokenFile)
+	c, err := client.ConnectPinned(ctx, url, secret, "mexaroot/"+version.VersionString(), pin)
 	if err != nil {
 		return 1, err
 	}
@@ -138,6 +140,40 @@ func run(opts options, fs *flag.FlagSet, args []string, out, errOut ui.Styler) (
 	default:
 		return 2, fmt.Errorf("unknown command %q (run mexaroot help)", name)
 	}
+}
+
+// effectiveURL upgrades the daemon URL to wss and returns the pinned
+// fingerprint when one was saved next to the token file (mexaroot pair with
+// a tls= offer). With a pin, plain ws:// URLs are silently upgraded — the
+// daemon serves both only when unconfigured, so this matches pairing state.
+func effectiveURL(rawURL, token, tokenFile string) (string, string) {
+	pin := loadPin(token, tokenFile)
+	if pin == "" {
+		return rawURL, ""
+	}
+	if strings.HasPrefix(rawURL, "ws://") {
+		return "wss://" + strings.TrimPrefix(rawURL, "ws://"), pin
+	}
+	return rawURL, pin
+}
+
+// loadPin reads the pinned fingerprint saved by `mexaroot pair`; empty when
+// none was saved. -token/-token-file use the standard location unless an
+// explicit -token-file is given.
+func loadPin(token, tokenFile string) string {
+	base := tokenFile
+	if base == "" {
+		path, err := auth.DefaultPath()
+		if err != nil {
+			return ""
+		}
+		base = path
+	}
+	data, err := os.ReadFile(fingerprintPath(base))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }
 
 func tokenSource(token, tokenFile string) (string, string, error) {

@@ -57,9 +57,19 @@ func postPair(t *testing.T, url string, body pairRequest) *http.Response {
 
 func TestPairOfferEndToEnd(t *testing.T) {
 	srv, ts := newPairingServer(t)
-	uri, err := srv.CreatePairOffer("ws://127.0.0.1:8750", "phone", []string{auth.CapExec}, time.Minute)
+	uri, err := srv.CreatePairOffer("ws://127.0.0.1:8750", "phone", []string{auth.CapExec}, time.Minute, "abc123")
 	if err != nil {
 		t.Fatalf("CreatePairOffer: %v", err)
+	}
+	if !strings.Contains(uri, "&tls=abc123") {
+		t.Fatalf("pair URI %q missing tls= fingerprint", uri)
+	}
+	plain, err := srv.CreatePairOffer("ws://127.0.0.1:8750", "phone", []string{auth.CapExec}, time.Minute, "")
+	if err != nil {
+		t.Fatalf("CreatePairOffer: %v", err)
+	}
+	if strings.Contains(plain, "tls=") {
+		t.Fatalf("plain pair URI %q carries a tls parameter", plain)
 	}
 	if !strings.HasPrefix(uri, "mexaroot://pair?") || !strings.Contains(uri, "secret=") {
 		t.Fatalf("bad offer URI: %s", uri)
@@ -112,7 +122,7 @@ func TestPairOfferEndToEnd(t *testing.T) {
 
 func TestPairOfferExpiry(t *testing.T) {
 	srv, ts := newPairingServer(t)
-	uri, err := srv.CreatePairOffer("ws://127.0.0.1:8750", "phone", nil, time.Nanosecond)
+	uri, err := srv.CreatePairOffer("ws://127.0.0.1:8750", "phone", nil, time.Nanosecond, "")
 	if err != nil {
 		t.Fatalf("CreatePairOffer: %v", err)
 	}
@@ -129,7 +139,7 @@ func TestPairOfferRequiresDeviceStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := srv.CreatePairOffer("ws://127.0.0.1:1", "phone", nil, time.Minute); err == nil {
+	if _, err := srv.CreatePairOffer("ws://127.0.0.1:1", "phone", nil, time.Minute, ""); err == nil {
 		t.Fatal("pairing without a device store must be refused")
 	}
 }

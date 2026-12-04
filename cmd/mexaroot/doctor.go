@@ -92,7 +92,8 @@ func runChecks(ctx context.Context, opts options) []check {
 	checks = append(checks, check{Name: "Address", Status: checkOK, Detail: host + " is reachable"})
 
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	c, err := client.Connect(connectCtx, opts.url, token, "mexaroot-doctor/"+version.VersionString())
+	url, pin := effectiveURL(opts.url, opts.token, opts.tokenFile)
+	c, err := client.ConnectPinned(connectCtx, url, token, "mexaroot-doctor/"+version.VersionString(), pin)
 	cancel()
 	if err != nil {
 		return append(checks, check{

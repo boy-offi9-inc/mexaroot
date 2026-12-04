@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"sync"
 
@@ -37,7 +38,24 @@ type Client struct {
 }
 
 func Connect(ctx context.Context, url, token, name string) (*Client, error) {
-	conn, _, err := websocket.Dial(ctx, url, nil)
+	return ConnectPinned(ctx, url, token, name, "")
+}
+
+// ConnectPinned is Connect with an optional pinned daemon certificate
+// fingerprint (lowercase hex SHA-256, as carried in pair offers' tls=
+// parameter). When non-empty the connection is TLS and the daemon's
+// certificate must hash to exactly that fingerprint — nothing else is
+// trusted, not even a CA chain.
+func ConnectPinned(ctx context.Context, url, token, name, fingerprint string) (*Client, error) {
+	var opts *websocket.DialOptions
+	if fingerprint != "" {
+		// coder/websocket takes its TLS settings from the HTTP client's
+		// transport, not a dedicated field.
+		opts = &websocket.DialOptions{
+			HTTPClient: &http.Client{Transport: &http.Transport{TLSClientConfig: pinnedTLSConfig(fingerprint)}},
+		}
+	}
+	conn, _, err := websocket.Dial(ctx, url, opts)
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}

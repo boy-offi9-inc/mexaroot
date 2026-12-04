@@ -69,7 +69,9 @@ type pairResponse struct {
 
 // CreatePairOffer mints an offer and returns the URI to encode/render.
 // host is the address clients should connect to (scheme + host[:port]).
-func (s *Server) CreatePairOffer(host, name string, caps []string, ttl time.Duration) (string, error) {
+// tlsFP is the daemon certificate's SHA-256 fingerprint ("" when the daemon
+// serves plain http); when set, clients pin it on connect.
+func (s *Server) CreatePairOffer(host, name string, caps []string, ttl time.Duration, tlsFP string) (string, error) {
 	if s.cfg.Devices == nil {
 		return "", ErrPairNoOffers
 	}
@@ -93,17 +95,20 @@ func (s *Server) CreatePairOffer(host, name string, caps []string, ttl time.Dura
 		return "", ErrPairTooMany
 	}
 	offer := &pairOffer{secret: secret, name: name, caps: caps, expires: now.Add(ttl)}
-	offer.uri = buildPairURI(host, secret, name)
+	offer.uri = buildPairURI(host, secret, name, tlsFP)
 	s.pair.offers[secret] = offer
 	return offer.uri, nil
 }
 
-func buildPairURI(host, secret, name string) string {
+func buildPairURI(host, secret, name, tlsFP string) string {
 	q := url.Values{}
 	q.Set("host", host)
 	q.Set("secret", secret)
 	if name != "" {
 		q.Set("name", name)
+	}
+	if tlsFP != "" {
+		q.Set("tls", tlsFP)
 	}
 	return "mexaroot://pair?" + q.Encode()
 }

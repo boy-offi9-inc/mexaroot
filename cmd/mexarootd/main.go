@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,6 +22,7 @@ import (
 	"github.com/boy-offi9-inc/mexaroot/internal/runtimes/proroot"
 	qrcode "github.com/skip2/go-qrcode"
 
+	"github.com/boy-offi9-inc/mexaroot/internal/selftls"
 	"github.com/boy-offi9-inc/mexaroot/internal/server"
 	"github.com/boy-offi9-inc/mexaroot/internal/ui"
 	"github.com/boy-offi9-inc/mexaroot/internal/version"
@@ -42,6 +44,10 @@ type options struct {
 	pairCaps     string
 	pairAll      bool
 	pairTTL      time.Duration
+	tls          bool
+	tlsDir       string
+	tlsCertFile  string // filled by -tls
+	tlsKeyFile   string // filled by -tls
 }
 
 func parseOptions(argv []string) (options, error) {
@@ -64,6 +70,8 @@ func parseOptions(argv []string) (options, error) {
 	flag.StringVar(&opts.pairCaps, "pair-caps", "", "capabilities to grant the paired device: exec, shell, files.read, files.write, forward, files (default: read-only)")
 	flag.BoolVar(&opts.pairAll, "pair-all", false, "grant the paired device every capability")
 	flag.DurationVar(&opts.pairTTL, "pair-ttl", server.DefaultPairTTL, "how long the pairing offer stays valid")
+	flag.BoolVar(&opts.tls, "tls", false, "serve TLS (wss) with a persistent self-signed certificate; pair offers carry the pinned fingerprint")
+	flag.StringVar(&opts.tlsDir, "tls-dir", "", "directory for the TLS certificate and key (default: next to the token file)")
 	printToken := flag.Bool("print-token", false, "print the pairing token and exit")
 	installService := flag.Bool("install-service", false, "install a termux-services service and exit")
 	uninstallService := flag.Bool("uninstall-service", false, "remove the termux-services service and exit")
@@ -359,6 +367,26 @@ func serveContext(opts options, ctx context.Context) error {
 		return tokenErr
 	}
 
+	// TLS: a persistent self-signed pair; clients pin the fingerprint that
+	// ships inside the pair offer.
+	var tlsFP string
+	if opts.tls {
+		dir := opts.tlsDir
+		if dir == "" {
+			base, err := auth.DefaultPath()
+			if err != nil {
+				return err
+			}
+			dir = filepath.Dir(base)
+		}
+		certPath, keyPath, fp, err := selftls.Ensure(dir)
+		if err != nil {
+			return fmt.Errorf("TLS certificate: %w", err)
+		}
+		tlsFP = fp
+		opts.tlsCertFile, opts.tlsKeyFile = certPath, keyPath
+	}
+
 	styler := ui.New(os.Stderr, opts.noColor)
 	fmt.Fprint(os.Stderr, "\n", styler.Banner("mexarootd", version.VersionString(), "Bridging Termux, proot and your PC"))
 	fmt.Fprintln(os.Stderr)
@@ -382,12 +410,17 @@ func serveContext(opts options, ctx context.Context) error {
 		AllowNonLoopback: opts.allowRemote,
 		AuditPath:        opts.auditFile,
 		ForwardAllow:     splitAllow(opts.forwardAllow),
+		TLSCertFile:      opts.tlsCertFile,
+		TLSKeyFile:       opts.tlsKeyFile,
 	})
 	if err != nil {
 		return err
 	}
 
 	fmt.Fprintf(os.Stderr, "\n  %s listening on %s\n\n", styler.Paint(ui.Green, "●"), styler.Bold(opts.addr))
+	if opts.tlsCertFile != "" {
+		fmt.Fprintf(os.Stderr, "  %s TLS enabled, certificate fingerprint %s\n", styler.Paint(ui.Green, "●"), styler.Bold(tlsFP))
+	}
 	if opts.auditFile != "" {
 		fmt.Fprintf(os.Stderr, "  %s audit log at %s\n", styler.Paint(ui.Green, "●"), opts.auditFile)
 	}
@@ -395,7 +428,7 @@ func serveContext(opts options, ctx context.Context) error {
 		fmt.Fprintf(os.Stderr, "  %s per-device tokens from %s\n", styler.Paint(ui.Green, "●"), opts.devicesFile)
 	}
 	if opts.pair {
-		if err := printPairOffer(srv, opts, styler); err != nil {
+		if err := printPairOffer(srv, opts, styler, tlsFP); err != nil {
 			return err
 		}
 	}
@@ -404,13 +437,13 @@ func serveContext(opts options, ctx context.Context) error {
 
 // printPairOffer renders the pairing offer: QR block, then the same URI as
 // plain text for copy-paste. Scan if you can, paste if you can't.
-func printPairOffer(srv *server.Server, opts options, styler ui.Styler) error {
+func printPairOffer(srv *server.Server, opts options, styler ui.Styler, tlsFP string) error {
 	caps, err := parsePairCapabilities(opts)
 	if err != nil {
 		return err
 	}
 	name := opts.pairName // may be empty; the client names itself on consume
-	uri, err := srv.CreatePairOffer(server.NormalizePairHost(opts.addr), name, caps, opts.pairTTL)
+	uri, err := srv.CreatePairOffer(server.NormalizePairHost(opts.addr), name, caps, opts.pairTTL, tlsFP)
 	if err != nil {
 		return fmt.Errorf("create pairing offer: %w", err)
 	}

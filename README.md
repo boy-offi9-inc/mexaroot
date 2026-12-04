@@ -30,7 +30,7 @@ PC ──SSH tunnel──▶ mexarootd (Termux)
 
 - **One long-lived process** instead of many children — respects Android's background process limits instead of fighting them.
 - **A versioned wire protocol** with capability negotiation — older and newer peers interoperate.
-- **Secure by default** — loopback binding, pairing tokens with constant-time comparison and owner-only file permissions, tunneled remote access. No shell interpolation anywhere.
+- **Secure by default** — loopback binding, pairing tokens with constant-time comparison and owner-only file permissions, and opt-in TLS where the client pins the daemon's certificate fingerprint (no CA needed). No shell interpolation anywhere.
 - **Swappable runtimes** behind stable interfaces — native Termux, proot-distro, and Proroot today; more tomorrow.
 - **Sessions that survive a dropped connection** — shells keep running across Wi-Fi drops for a grace window; `mexaroot attach` replays the buffered output and carries on.
 
@@ -172,7 +172,17 @@ mexaroot pair mexaroot://pair?host=…&secret=…    # saves the token as this m
 
 The offer carries a 128-bit-class single-use secret — not a PIN — so there is nothing to brute-force. The paired token lands in the normal device store, scoped to the capabilities you chose, revocable and rotatable like any other.
 
-Then from the PC (through an SSH tunnel — the daemon listens on `127.0.0.1:8750` and refuses anything else unless `-allow-non-loopback` is set):
+Then from the PC. Easiest path: run the daemon with `-tls` — it generates a
+self-signed certificate, prints its SHA-256 fingerprint, and embeds that
+fingerprint in the pair offer (`mexaroot://pair?…&tls=…`). The client pins it
+from then on, so a direct LAN connection is encrypted without any CA or SSH:
+
+```sh
+mexarootd -allow-non-loopback -tls -pair      # on the phone
+```
+
+Without TLS, use an SSH tunnel (the daemon listens on `127.0.0.1:8750` and
+refuses anything else unless `-allow-non-loopback` is set):
 
 ```sh
 ssh -p 8022 -L 8750:127.0.0.1:8750 <phone>

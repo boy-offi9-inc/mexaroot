@@ -8,6 +8,15 @@ version bumps.
 ## Unreleased
 
 ### Security
+- Built-in TLS with a pinned certificate fingerprint: `mexarootd -tls` serves
+  `wss` with a persistent self-signed certificate (ECDSA P-256, key mode 0600,
+  stored next to the token file; a corrupt pair refuses to start rather than
+  silently rotating), prints the SHA-256 fingerprint and embeds it in pair
+  offers as `tls=<hex>`. `mexaroot pair` posts its secret over pinned TLS and
+  saves the fingerprint next to the token; later connections upgrade `ws://`
+  to `wss://` and refuse any other certificate — the pin is the whole trust
+  decision, no CA or name verification involved. Direct LAN use no longer
+  needs an SSH tunnel (ADR 0016).
 - Per-device capabilities: device tokens carry a whitelist (`exec`, `shell`,
   `files.read`, `files.write`, `forward`) and the message router refuses
   anything outside it with `forbidden`. New devices start read-only; the hello

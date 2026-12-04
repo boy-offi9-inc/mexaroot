@@ -5,8 +5,9 @@ the host, proot-distro and Proroot, exec, interactive shell, push and pull
 (256 MiB cap, SHA-256 verified), status, doctor, `-json`, shell completion,
 wake lock, termux-services install, desktop daemon recipes, a Windows
 service implementation, an MCP server,
-15 ADRs, CI, a security policy, and tagged releases with binaries for four
-platforms. Not yet in place: automated pairing, a companion app. This page
+16 ADRs, CI, a security policy, and tagged releases with binaries for four
+platforms. Not yet in place: a companion app, runtime-internal port
+forwarding. This page
 tracks what is open and the order to take it in.
 
 ## Open
@@ -46,7 +47,7 @@ remote use.
 
 - [x] Pairing flow: `mexarootd -pair` prints a QR code and the same offer as a `mexaroot://pair?…` URI; the client runs `mexaroot pair <uri>`, which consumes the single-use, TTL-bound 128-bit-class secret over the normal listener and saves the minted device token (scoped to the capabilities chosen at `-pair`) as its default token. Design discussed in #4 (2026-11-28)
 - [x] Per-device tokens with listing, revocation and rotation - shipped: `internal/auth/devices.go` store (atomic 0600 JSON, name uniqueness, constant-time verify), `mexarootd -devices` enables the store, `mexarootd devices add|list|revoke|rotate` manages it without stopping the daemon, server accepts shared or device tokens (device-only possible by emptying the shared token file), `device_auth` audit events name the device (2026-11-27)
-- [ ] Built-in TLS with a pinned certificate fingerprint, as an alternative to the SSH tunnel
+- [x] Built-in TLS with a pinned certificate fingerprint, as an alternative to the SSH tunnel - shipped: `mexarootd -tls` generates a persistent self-signed pair (ECDSA P-256, next to the token file, 0600 key, corrupt pair refuses to start rather than silently rotate), serves `wss`, prints the SHA-256 fingerprint and carries it in pair offers as `tls=<hex>`; `mexaroot pair` posts its secret over pinned TLS and stores the fingerprint next to the token; later connections upgrade `ws://` to `wss://` and refuse any other certificate (pin is the whole trust decision — no CA, no name verification); ADR 0016 (2026-12-04)
 - [x] Remove the need for `-token` on the command line - the env var and `-token-file` have existed for a while; the README now actively recommends them over `-token` (2026-11-25)
 - [x] Optional per-runtime or read-only permissions for a token - shipped: device tokens carry a capability whitelist (`exec`, `shell`, `files.read`, `files.write`, `forward`); new devices start read-only (connect + list only), the hello advertises only granted capabilities and the router answers `forbidden` outside the whitelist; legacy nil-whitelist devices keep full access (2026-11-28)
 

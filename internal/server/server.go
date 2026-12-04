@@ -51,6 +51,11 @@ type Config struct {
 	// DetachGrace is how long a session survives without a connection
 	// after its owner disconnects. Zero uses DefaultDetachGrace.
 	DetachGrace time.Duration
+	// TLSCertFile / TLSKeyFile enable TLS (wss) when non-empty. Clients
+	// verify the daemon by pinning the certificate's SHA-256 fingerprint
+	// (see internal/selftls and the pair offer's tls= parameter).
+	TLSCertFile string
+	TLSKeyFile  string
 }
 
 type Server struct {
@@ -111,11 +116,17 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
-	errc := make(chan error, 1)
-	go func() { errc <- httpServer.ListenAndServe() }()
+	erroc := make(chan error, 1)
+	go func() {
+		if s.cfg.TLSCertFile != "" {
+			erroc <- httpServer.ListenAndServeTLS(s.cfg.TLSCertFile, s.cfg.TLSKeyFile)
+			return
+		}
+		erroc <- httpServer.ListenAndServe()
+	}()
 
 	select {
-	case err := <-errc:
+	case err := <-erroc:
 		return err
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -123,6 +134,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		return httpServer.Shutdown(shutdownCtx)
 	}
 }
+
+// TLSEnabled reports whether the daemon serves TLS (wss).
+func (s *Server) TLSEnabled() bool { return s.cfg.TLSCertFile != "" }
 
 func (s *Server) has(capability string) bool {
 	return slices.Contains(s.capabilities, capability)
