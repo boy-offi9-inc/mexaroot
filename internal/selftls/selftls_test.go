@@ -3,6 +3,7 @@ package selftls
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -21,12 +22,14 @@ func TestEnsureCreatesAndReuses(t *testing.T) {
 			t.Fatalf("fingerprint %q is not lowercase hex", fp)
 		}
 	}
-	keyInfo, err := os.Stat(keyPath)
-	if err != nil {
-		t.Fatalf("stat key: %v", err)
-	}
-	if keyInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("key permissions %v, want 0600", keyInfo.Mode().Perm())
+	if runtime.GOOS != "windows" { // Windows ACLs don't map to Unix modes
+		keyInfo, err := os.Stat(keyPath)
+		if err != nil {
+			t.Fatalf("stat key: %v", err)
+		}
+		if keyInfo.Mode().Perm() != 0o600 {
+			t.Fatalf("key permissions %v, want 0600", keyInfo.Mode().Perm())
+		}
 	}
 
 	// Second call must reuse — a rotated cert would break pinned clients.
