@@ -105,6 +105,22 @@ Request payload:
 
 `cwd`, `env`, and `timeout_ms` are optional. The response payload contains `exit_code`, `stdout`, and `stderr`.
 
+### Streaming execution
+
+`exec.start` runs a command and streams its output back as it is produced, instead of buffering it until exit. It shares the request payload with `exec.run`; the response payload contains the `stream` number of the channel.
+
+| Message | Payload | Direction |
+| --- | --- | --- |
+| `exec.output` | `stream`, `fd` (1 = stdout, 2 = stderr), `data` (base64) | daemon → client |
+| `exec.end` | `stream`, `exit_code`, `truncated` (optional), `cancelled` (optional), `error` (optional) | daemon → client |
+| `exec.cancel` | `stream` | client → daemon |
+
+`exec.output` events carry the raw bytes as they are produced; per-stream output is capped at 8 MiB, and everything past the cap is discarded (the final `exec.end` reports `truncated`). `exec.end` is always the terminal event: `exit_code` is the command's exit, `cancelled` is true when `exec.cancel` or the client's disconnect stopped it, and `error` names the failure (for example a timeout) when the command could not run to exit.
+
+`exec.cancel` is answered inline by the connection read loop — never queued behind running execs — so a stuck command can always be stopped even when every inflight slot is taken. The `exec.end` event confirms the stop.
+
+Requires the `exec` capability (and the device `exec` capability for device tokens).
+
 ## Port forwarding
 
 `forward.open` asks the daemon to dial a TCP host reachable from the daemon device. By default only loopback targets are allowed; daemons started with a forward allowlist (`-forward-allow`, or `ForwardAllow` in the config) may dial other hosts.

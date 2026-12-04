@@ -183,6 +183,7 @@ export MEXAROOT_TOKEN=<token>
 
 mexaroot runtimes                              # what's registered
 mexaroot exec host -- uname -a                # run a command (termux inside Termux on Android)
+mexaroot exec --stream host -- tail -f app.log # live output; Ctrl-C cancels the remote command
 mexaroot shell ubuntu                          # interactive shell (PTY, resize, TERM forwarded)
 mexaroot sessions                              # resumable sessions that survived a disconnect
 mexaroot attach 3                              # re-attach to session 3; buffered output is replayed

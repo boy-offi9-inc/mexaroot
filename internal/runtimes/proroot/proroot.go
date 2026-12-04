@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/boy-offi9-inc/mexaroot/internal/executil"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -106,6 +107,22 @@ func (r *Runtime) Exec(ctx context.Context, req runtimes.ExecRequest) (runtimes.
 		Args:    args,
 		Timeout: req.Timeout,
 	})
+}
+
+// StreamExec runs the distro command with live output; see runtimes.Streamer.
+func (r *Runtime) StreamExec(ctx context.Context, req runtimes.ExecRequest, stdout, stderr io.Writer) (runtimes.ExecResult, error) {
+	if len(req.Argv) == 0 {
+		return runtimes.ExecResult{}, runtimes.ErrEmptyCommand
+	}
+	args, err := r.launchArgs(req.Cwd, req.Env, req.Argv)
+	if err != nil {
+		return runtimes.ExecResult{}, err
+	}
+	return hostexec.RunStream(ctx, hostexec.Command{
+		Name:    r.binary,
+		Args:    args,
+		Timeout: req.Timeout,
+	}, stdout, stderr)
 }
 
 func (r *Runtime) StartSession(_ context.Context, req runtimes.SessionRequest) (runtimes.Session, error) {

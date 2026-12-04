@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"sync"
 	"time"
@@ -60,6 +61,15 @@ var (
 type Runtime interface {
 	Info() Info
 	Exec(ctx context.Context, req ExecRequest) (ExecResult, error)
+}
+
+// Streamer is the optional interface for runtimes that can run a command
+// while forwarding its output live instead of buffering it until exit. The
+// server falls back to Exec for runtimes that don't implement it; stdout and
+// stderr receive fd-1/fd-2 bytes as they are produced and must be capped by
+// the implementation (hostexec.RunStream does).
+type Streamer interface {
+	StreamExec(ctx context.Context, req ExecRequest, stdout, stderr io.Writer) (ExecResult, error)
 }
 
 type Registry struct {

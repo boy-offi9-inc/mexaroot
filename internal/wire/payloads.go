@@ -98,6 +98,50 @@ type SessionExit struct {
 	ExitCode int `json:"exit_code"`
 }
 
+// ---- streaming exec ----
+//
+// exec.start runs a command and streams its output back as exec.output
+// events instead of buffering it until exit. exec.cancel stops it; the
+// cancel message must never queue behind running execs, so the read loop
+// handles it inline (see runsConcurrently).
+
+// ExecStartRequest is exec.start's payload: same fields as ExecRequest.
+type ExecStartRequest struct {
+	Runtime   string            `json:"runtime"`
+	Argv      []string          `json:"argv"`
+	Cwd       string            `json:"cwd,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	TimeoutMS int64             `json:"timeout_ms,omitempty"`
+}
+
+// ExecOutput is one live output chunk pushed by the daemon. FD is 1 for
+// stdout, 2 for stderr; Data is base64.
+type ExecOutput struct {
+	Stream uint32 `json:"stream"`
+	FD     int    `json:"fd"`
+	Data   string `json:"data"`
+}
+
+// ExecEnd is the terminal event for a started exec stream.
+type ExecEnd struct {
+	Stream   uint32 `json:"stream"`
+	ExitCode int    `json:"exit_code"`
+	// Truncated is true when output hit the daemon's exec cap (8 MiB per
+	// stream); everything past the cap was discarded, not buffered.
+	Truncated bool `json:"truncated,omitempty"`
+	// Cancelled is true when exec.cancel (or the client's disconnect)
+	// stopped the command before it exited on its own.
+	Cancelled bool `json:"cancelled,omitempty"`
+	// Error carries the failure reason when the exec itself failed (for
+	// example a timeout); exit_code is meaningless then.
+	Error string `json:"error,omitempty"`
+}
+
+// ExecCancelRequest asks the daemon to stop a running exec.start stream.
+type ExecCancelRequest struct {
+	Stream uint32 `json:"stream"`
+}
+
 type FilePushRequest struct {
 	Runtime string `json:"runtime"`
 	Path    string `json:"path"`

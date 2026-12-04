@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -49,6 +50,89 @@ func Run(ctx context.Context, c Command) (runtimes.ExecResult, error) {
 	if stdout.truncated() || stderr.truncated() {
 		result.Truncated = true
 	}
+
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return result, runtimes.ErrTimeout
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		result.ExitCode = exitErr.ExitCode()
+		return result, nil
+	}
+	if err != nil {
+		return result, fmt.Errorf("run %s: %w", c.Name, err)
+	}
+	return result, nil
+}
+
+// cappedSink is an io.Writer that forwards to sink until Max bytes have been
+// written, then silently drops the rest (the same spirit as cappedBuffer,
+// but live: the bytes reach the caller as they are produced).
+type cappedSink struct {
+	sink      io.Writer
+	remaining int
+	dropped   bool
+}
+
+func (c *cappedSink) Write(p []byte) (int, error) {
+	if c.dropped {
+		return len(p), nil
+	}
+	if len(p) > c.remaining {
+		p = p[:c.remaining]
+		c.dropped = true
+	}
+	c.remaining -= len(p)
+	if _, err := c.sink.Write(p); err != nil {
+		return len(p), err // never abort the command over a failing writer
+	}
+	return len(p), nil
+}
+
+func (c *cappedSink) truncated() bool { return c.dropped }
+
+// RunStream is Run with live output: stdout and stderr are forwarded to the
+// given writers as the command produces them (fd 1 / fd 2 semantics), each
+// capped at MaxExecOutput like the buffered path. A nil writer buffers into
+// the result instead, so Run is RunStream(nil, nil).
+func RunStream(ctx context.Context, c Command, stdout, stderr io.Writer) (runtimes.ExecResult, error) {
+	if c.Name == "" {
+		return runtimes.ExecResult{}, runtimes.ErrEmptyCommand
+	}
+	if c.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
+		defer cancel()
+	}
+
+	cmd := exec.CommandContext(ctx, c.Name, c.Args...) // codeql[go/command-injection] direct argv exec of the authenticated client's own request, no shell
+	cmd.Dir = c.Dir
+	cmd.Env = c.Env
+	cmd.WaitDelay = waitDelay
+
+	var result runtimes.ExecResult
+	var sinkOut, sinkErr *cappedSink
+	if stdout == nil {
+		buf := newCappedBuffer(MaxExecOutput)
+		stdout = buf
+		defer func() { result.Stdout = buf.buf.Bytes() }()
+	} else {
+		sinkOut = &cappedSink{sink: stdout, remaining: MaxExecOutput}
+		stdout = sinkOut
+	}
+	if stderr == nil {
+		buf := newCappedBuffer(MaxExecOutput)
+		stderr = buf
+		defer func() { result.Stderr = buf.buf.Bytes() }()
+	} else {
+		sinkErr = &cappedSink{sink: stderr, remaining: MaxExecOutput}
+		stderr = sinkErr
+	}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+
+	err := cmd.Run()
+	result.Truncated = (sinkOut != nil && sinkOut.truncated()) || (sinkErr != nil && sinkErr.truncated())
 
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return result, runtimes.ErrTimeout

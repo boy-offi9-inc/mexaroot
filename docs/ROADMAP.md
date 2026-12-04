@@ -52,9 +52,10 @@ remote use.
 
 ### Features
 
+- [x] Streaming exec with cancel - shipped: `exec.start`/`exec.output`/`exec.end`/`exec.cancel` messages (protocol doc updated); runtimes implement an optional `Streamer` interface backed by a new `hostexec.RunStream` (live writers, same 8 MiB per-stream cap), with a buffered `exec.run` fallback for runtimes that don't; `exec.cancel` is answered inline by the read loop so it never queues behind running execs (interrupt priority, the mosh lesson); audit events `exec` (detail `stream`) and `exec_cancel`; client `mexaroot exec --stream <runtime> [--] cmd…` prints output live and Ctrl-C cancels the remote command (2026-12-04)
+
 - [ ] Port forwarding into a runtime (forward to hosts reachable from the daemon device shipped in v0.2.0; forwarding to services inside a distro still needs runtime-level routing)
 - [x] Session resume and reattach - shipped: sessions survive their connection for a detach grace window with output buffered while detached, `mexaroot sessions` lists them and `mexaroot attach STREAM` replays the buffer and continues (`session.list` / `session.attach`, `internal/server/sessions_resume.go`, verified E2E with the real daemon)
-- [ ] Streaming exec with cancel - live output for long commands
 - [ ] Distro lifecycle and hot reload - newly installed distros appear without restarting the daemon, plus list, install and remove
 - [ ] Clipboard sync and notifications - small phone-side conveniences, for example a notification when a long command finishes
 - [ ] Android companion app (Kotlin) - boot start, foreground service, QR pairing and a status tile; replaces the reliance on Termux:Boot
@@ -76,7 +77,7 @@ remote use.
 1. Pairing with TLS and per-device tokens (both correctness items are shipped)
 2. Port forwarding into runtimes
 3. Companion app
-4. Streaming exec with cancel
+4. Built-in TLS with a pinned certificate fingerprint
 5. Ongoing quality items
 
 ## Device verification needed

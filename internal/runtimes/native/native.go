@@ -2,6 +2,7 @@ package native
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -59,6 +60,20 @@ func (r *Runtime) Exec(ctx context.Context, req runtimes.ExecRequest) (runtimes.
 		Env:     hostexec.MergeEnv(req.Env),
 		Timeout: req.Timeout,
 	})
+}
+
+// StreamExec runs the command with live output; see runtimes.Streamer.
+func (r *Runtime) StreamExec(ctx context.Context, req runtimes.ExecRequest, stdout, stderr io.Writer) (runtimes.ExecResult, error) {
+	if len(req.Argv) == 0 {
+		return runtimes.ExecResult{}, runtimes.ErrEmptyCommand
+	}
+	return hostexec.RunStream(ctx, hostexec.Command{
+		Name:    req.Argv[0],
+		Args:    req.Argv[1:],
+		Dir:     req.Cwd,
+		Env:     hostexec.MergeEnv(req.Env),
+		Timeout: req.Timeout,
+	}, stdout, stderr)
 }
 
 func (r *Runtime) StartSession(_ context.Context, req runtimes.SessionRequest) (runtimes.Session, error) {

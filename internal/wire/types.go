@@ -4,6 +4,10 @@ const (
 	TypeHello          = "hello"
 	TypeRuntimeList    = "runtime.list"
 	TypeExecRun        = "exec.run"
+	TypeExecStart      = "exec.start"
+	TypeExecOutput     = "exec.output"
+	TypeExecEnd        = "exec.end"
+	TypeExecCancel     = "exec.cancel"
 	TypeSessionStart   = "session.start"
 	TypeSessionList    = "session.list"
 	TypeSessionAttach  = "session.attach"
@@ -36,6 +40,8 @@ func RequiredCapability(msgType string) (string, bool) {
 	case TypeHello, TypeRuntimeList:
 		return "", true
 	case TypeExecRun:
+		return CapabilityExec, true
+	case TypeExecStart, TypeExecCancel:
 		return CapabilityExec, true
 	case TypeSessionStart, TypeSessionList, TypeSessionAttach, TypeSessionInput, TypeSessionResize, TypeSessionClose:
 		return CapabilitySession, true

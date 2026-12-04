@@ -230,11 +230,31 @@ func execCommand(ctx context.Context, c *client.Client, opts options, args []str
 	}
 	target := args[0]
 	argv := args[1:]
+
+	// exec-specific flag: --stream prints output live and makes Ctrl-C
+	// cancel the remote command. Scanned before the argv "--" separator
+	// (everything after it belongs to the remote command).
+	stream := false
+	for i, a := range argv {
+		if a == "--" {
+			break
+		}
+		if a == "--stream" || a == "-stream" {
+			argv = append(argv[:i:i], argv[i+1:]...)
+			stream = true
+			break
+		}
+	}
+
 	if argv[0] == "--" {
 		argv = argv[1:]
 	}
 	if len(argv) == 0 {
 		return 2, errUsage
+	}
+
+	if stream {
+		return execStreamCommand(ctx, c, target, argv, opts.json)
 	}
 
 	var resp wire.ExecResponse

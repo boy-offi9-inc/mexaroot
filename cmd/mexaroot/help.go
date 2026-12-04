@@ -16,7 +16,7 @@ type commandInfo struct {
 
 var commands = []commandInfo{
 	{"runtimes", "List the runtimes known to the daemon"},
-	{"exec", "Run a command in a runtime and print its output"},
+	{"exec", "Run a command in a runtime (--stream: live output, Ctrl-C cancels)"},
 	{"push", "Copy a local file into a runtime"},
 	{"pull", "Copy a file from a runtime to this machine"},
 	{"shell", "Open an interactive shell, choosing a runtime if none is given"},
@@ -34,6 +34,7 @@ var commands = []commandInfo{
 var examples = []string{
 	"mexaroot runtimes",
 	"mexaroot exec ubuntu -- uname -a",
+	"mexaroot exec --stream ubuntu -- tail -f /var/log/syslog",
 	"mexaroot push ubuntu report.pdf /root/report.pdf",
 	"mexaroot pull ubuntu /root/report.pdf report.pdf",
 	"mexaroot shell",

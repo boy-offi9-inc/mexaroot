@@ -73,6 +73,25 @@ func (c *Client) Events() <-chan wire.Message {
 	return c.events
 }
 
+// ExecStream starts a streaming exec (exec.start) and returns the daemon's
+// stream id. Output arrives as exec.output events on Events(); the terminal
+// exec.end event carries the exit code (or the cancel/error reason).
+func (c *Client) ExecStream(ctx context.Context, req wire.ExecStartRequest) (uint32, error) {
+	var resp wire.StreamResponse
+	if err := c.Call(ctx, wire.TypeExecStart, req, &resp); err != nil {
+		return 0, err
+	}
+	return resp.Stream, nil
+}
+
+// ExecCancel tells the daemon to stop a running exec stream. Fire and
+// forget: the daemon answers exec.cancel inline on a fast lane, and the
+// authoritative end of the stream is the exec.end event, so no response is
+// awaited here.
+func (c *Client) ExecCancel(ctx context.Context, stream uint32) error {
+	return c.Send(ctx, wire.TypeExecCancel, wire.ExecCancelRequest{Stream: stream})
+}
+
 func (c *Client) Call(ctx context.Context, msgType string, payload, out any) error {
 	id, ch := c.register()
 

@@ -39,6 +39,12 @@ version bumps.
   token; pointing `-token-file` at an empty file runs device-only. Device
   authentications appear in the audit log as `device_auth` events with the
   device name.
+- Streaming exec: `exec.start`/`exec.output`/`exec.end`/`exec.cancel` run a
+  command with live output (fd-tagged chunks, 8 MiB per-stream cap) and
+  cancel it mid-flight. `exec.cancel` is answered on a fast lane — never
+  queued behind running execs — so a stuck command can always be stopped.
+  Client: `mexaroot exec --stream <runtime> [--] cmd…` prints output as it
+  is produced and Ctrl-C cancels the remote command.
 
 - Port forwarding: `mexaroot forward LOCAL_PORT HOST PORT` relays local TCP
   connections to a host reachable from the daemon device, over the same

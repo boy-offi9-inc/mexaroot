@@ -150,6 +150,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		sessions:  make(map[uint32]runtimes.Session),
 		transfers: make(map[uint32]*fileTransfer),
 		forwards:  make(map[uint32]*forwardChannel),
+		execs:     make(map[uint32]*execStream),
 	}
 	c.serve(r.Context())
 }
@@ -183,7 +184,12 @@ type connection struct {
 	sessions   map[uint32]runtimes.Session
 	transfers  map[uint32]*fileTransfer
 	forwards   map[uint32]*forwardChannel
+	execs      map[uint32]*execStream
 	nextStream uint32
+
+	// writeMu serializes conn.Write (single-writer constraint of the
+	// websocket library).
+	writeMu sync.Mutex
 }
 
 func (c *connection) serve(ctx context.Context) {
@@ -192,6 +198,7 @@ func (c *connection) serve(ctx context.Context) {
 		cancel()
 		c.closeTransfers()
 		c.closeForwards()
+		c.closeExecs()
 		c.server.resume.detach(c)
 		c.wg.Wait()
 	}()
@@ -251,7 +258,10 @@ func (c *connection) routeChunk(ctx context.Context, data []byte) {
 }
 
 func runsConcurrently(msgType string) bool {
-	return msgType == wire.TypeExecRun
+	// exec.start runs to completion in its own goroutine; exec.cancel must
+	// NOT — it is answered inline by the read loop so a stuck command can
+	// always be cancelled, even with all inflight slots taken.
+	return msgType == wire.TypeExecRun || msgType == wire.TypeExecStart
 }
 
 func (c *connection) handshake(ctx context.Context) bool {
@@ -328,7 +338,7 @@ func (c *connection) handshake(ctx context.Context) bool {
 // needs. ok=false means the type is always allowed (listing, ping).
 func deviceCapabilityFor(msgType string) (string, bool) {
 	switch msgType {
-	case wire.TypeExecRun:
+	case wire.TypeExecRun, wire.TypeExecStart, wire.TypeExecCancel:
 		return auth.CapExec, true
 	case wire.TypeSessionStart, wire.TypeSessionAttach, wire.TypeSessionInput, wire.TypeSessionResize, wire.TypeSessionClose:
 		return auth.CapShell, true
@@ -390,6 +400,12 @@ func (c *connection) send(ctx context.Context, msg wire.Message) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
+	// coder/websocket allows one writer at a time. Session output events,
+	// exec output chunks and responses are all sent from different
+	// goroutines, so writes must be serialized or concurrent frames get
+	// corrupted. Every send goes through this mutex.
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	c.conn.Write(ctx, websocket.MessageText, data)
 }
 
@@ -416,6 +432,11 @@ func (c *connection) respond(ctx context.Context, msg wire.Message) {
 		resp, err = c.runtimeList(msg)
 	case wire.TypeExecRun:
 		resp, err = c.execRun(ctx, msg)
+	case wire.TypeExecStart:
+		c.handleExecStart(ctx, msg)
+		return
+	case wire.TypeExecCancel:
+		resp, err = c.execCancel(msg)
 	case wire.TypePing:
 		resp, err = wire.NewResponse(msg, nil)
 	case wire.TypeSessionStart:
