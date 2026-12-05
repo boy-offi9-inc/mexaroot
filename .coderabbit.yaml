@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+tone_instructions: "Blunt, technical, verdict-first. No praise padding. Race conditions and interrupt-safety bugs are the priority, style is noise."
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  path_filters:
+    - "!**/*.md"
+    - "!contrib/**"
+    - "!docs/assets/**"
+  path_instructions:
+    - path: "internal/server/**"
+      instructions: >-
+        Concurrent code: every goroutine spawn needs a visible lifecycle
+        (WaitGroup, context cancel, or cleanup defer). Shared maps need the
+        connection mutex. Writes to the websocket are serialized through
+        writeMu — coder/websocket allows one writer at a time. Interrupt-
+        priority rule: cancel paths (exec.cancel, forward teardown) must never
+        queue behind inflight work.
+    - path: "internal/runtimes/**"
+      instructions: >-
+        Runtime layer: output caps (MaxExecOutput = 8 MiB) are security
+        boundaries, not optimizations — never remove a cap. Sink write errors
+        must not abort the command. Exec timeout and waitDelay semantics must
+        match between Run and RunStream.
+    - path: "internal/wire/**"
+      instructions: >-
+        Wire protocol is versioned: new message types must map to a capability
+        in the capability switch, be documented in protocol/PROTOCOL.md, and
+        get a payload round-trip test. A protocol change without a PROTOCOL.md
+        edit is incomplete.
+    - path: "internal/auth/**"
+      instructions: >-
+        Trust boundary: token comparisons must be constant-time; capability
+        whitelists default to read-only (remember store.Create(name, nil) is
+        legacy full access); files must be mode 0600 with atomic writes.
+        Flag anything that widens access by default.
+    - path: "internal/selftls/**"
+      instructions: >-
+        The pinned fingerprint is the whole trust decision. A certificate must
+        never rotate silently — corrupt pairs refuse to start. Key files stay
+        mode 0600, written atomically via temp-file rename.
+    - path: "cmd/**"
+      instructions: >-
+        CLI/daemon flags: new flags need help text, a doctor check where
+        relevant, and docs in README. Errors exit non-zero with actionable
+        messages (they end with what to do next).
+    - path: "test/**"
+      instructions: >-
+        Tests must run under -race. Concurrency features need a test that
+        fails when the guarantee breaks (e.g. cancel completing within a
+        deadline). Windows-only behavior gets build-tagged or skipped, but
+        the skip must assert why.
+chat:
+  auto_reply: true
