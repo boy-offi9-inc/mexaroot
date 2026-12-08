@@ -56,6 +56,11 @@ type Config struct {
 	// (see internal/selftls and the pair offer's tls= parameter).
 	TLSCertFile string
 	TLSKeyFile  string
+	// PairEvent, when set, is called on pairing activity so a -pair daemon
+	// can surface live notices: ("paired", deviceName, remoteIP) on success,
+	// ("pair_failed", "", remoteIP) on a rejected secret. It must not block;
+	// long work belongs in a goroutine owned by the caller.
+	PairEvent func(event, name, remoteIP string)
 }
 
 type Server struct {

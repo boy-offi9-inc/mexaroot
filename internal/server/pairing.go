@@ -148,6 +148,9 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, ErrPairBadSecret) {
 			s.audit.write(AuditEntry{Event: "pair_failed", RemoteIP: hostOf(r.RemoteAddr)})
+			if s.cfg.PairEvent != nil {
+				s.cfg.PairEvent("pair_failed", "", hostOf(r.RemoteAddr))
+			}
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
@@ -173,6 +176,9 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit.write(AuditEntry{Event: "paired", RemoteIP: hostOf(r.RemoteAddr), Detail: device.Name})
+	if s.cfg.PairEvent != nil {
+		s.cfg.PairEvent("paired", device.Name, hostOf(r.RemoteAddr))
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(pairResponse{
 		Token:        device.Token,

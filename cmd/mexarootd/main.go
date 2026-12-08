@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -20,7 +21,8 @@ import (
 	"github.com/boy-offi9-inc/mexaroot/internal/runtimes/native"
 	"github.com/boy-offi9-inc/mexaroot/internal/runtimes/prootdistro"
 	"github.com/boy-offi9-inc/mexaroot/internal/runtimes/proroot"
-	qrcode "github.com/skip2/go-qrcode"
+
+	"golang.org/x/term"
 
 	"github.com/boy-offi9-inc/mexaroot/internal/selftls"
 	"github.com/boy-offi9-inc/mexaroot/internal/server"
@@ -412,6 +414,7 @@ func serveContext(opts options, ctx context.Context) error {
 		ForwardAllow:     splitAllow(opts.forwardAllow),
 		TLSCertFile:      opts.tlsCertFile,
 		TLSKeyFile:       opts.tlsKeyFile,
+		PairEvent:        pairNotifier(os.Stderr, styler, opts.pair, opts.pairTTL, opts.noColor),
 	})
 	if err != nil {
 		return err
@@ -435,8 +438,56 @@ func serveContext(opts options, ctx context.Context) error {
 	return srv.ListenAndServe(ctx)
 }
 
-// printPairOffer renders the pairing offer: QR block, then the same URI as
-// plain text for copy-paste. Scan if you can, paste if you can't.
+// pairNotifier returns the server's PairEvent hook: live pairing notices on
+// stderr while a -pair daemon waits, plus an expiry timer so the operator
+// learns the offer died instead of staring at a stale QR. Inert without
+// -pair. The timer fires once, slightly after the TTL, and stays quiet when
+// a device already paired.
+func pairNotifier(w io.Writer, styler ui.Styler, pairing bool, ttl time.Duration, noColor bool) func(event, name, remoteIP string) {
+	if !pairing {
+		return nil
+	}
+	var mu sync.Mutex
+	paired := false
+	timerArmed := false
+	armExpiry := func() {
+		mu.Lock()
+		if timerArmed {
+			mu.Unlock()
+			return
+		}
+		timerArmed = true
+		mu.Unlock()
+		grace := 2 * time.Second // cover clock/timing slop around the TTL
+		time.AfterFunc(ttl+grace, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if paired {
+				return
+			}
+			fmt.Fprintf(w, "\n  %s pairing offer expired — restart the daemon with -pair to mint a new one\n",
+				styler.Paint(ui.Yellow, "✗"))
+		})
+	}
+	armExpiry()
+	return func(event, name, remoteIP string) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch event {
+		case "paired":
+			paired = true
+			fmt.Fprintf(w, "\a\n  %s device paired: %s from %s — waiting for it to connect\n",
+				styler.Paint(ui.Green, "✓"), styler.Bold(name), styler.Dim(remoteIP))
+		case "pair_failed":
+			fmt.Fprintf(w, "\n  %s rejected a pairing attempt from %s (bad or expired secret)\n",
+				styler.Paint(ui.Yellow, "!"), styler.Dim(remoteIP))
+		}
+	}
+}
+
+// printPairOffer renders the pairing offer: a QR block that fits the current
+// terminal, the URI highlighted for reading plus a raw single line for
+// copy-paste, and a live status note. Scan if you can, paste if you can't.
 func printPairOffer(srv *server.Server, opts options, styler ui.Styler, tlsFP string) error {
 	caps, err := parsePairCapabilities(opts)
 	if err != nil {
@@ -447,17 +498,34 @@ func printPairOffer(srv *server.Server, opts options, styler ui.Styler, tlsFP st
 	if err != nil {
 		return fmt.Errorf("create pairing offer: %w", err)
 	}
-	qr, err := qrcode.New(uri, qrcode.Medium)
-	if err != nil {
-		return fmt.Errorf("render QR: %w", err)
-	}
+	width := terminalWidth(os.Stderr)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, styler.Bold("Pairing offer — scan with the device you want to add:"))
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, qr.ToSmallString(false))
-	fmt.Fprintf(os.Stderr, "  or paste this on the client:\n\n    mexaroot pair %s\n", uri)
-	fmt.Fprintf(os.Stderr, "\n  expires in %s, single use, grants: %s\n", opts.pairTTL, capsLabel(caps))
+	if qr, ok := ui.RenderQR(uri, width); ok {
+		fmt.Fprintln(os.Stderr, qr)
+	} else {
+		fmt.Fprintf(os.Stderr, "  %s\n", styler.Paint(ui.Yellow, "! QR is too wide for this terminal — use the URI below"))
+	}
+	fmt.Fprintln(os.Stderr, "  or paste this on the client:")
+	fmt.Fprintf(os.Stderr, "\n    %s\n", styler.BoldPaint(ui.Cyan, "mexaroot pair "+uri))
+	fmt.Fprintf(os.Stderr, "\n  raw (long-press to copy, no indent):\n\n%s\n", uri)
+	fmt.Fprintf(os.Stderr, "\n  %s expires in %s, single use, grants: %s\n", styler.Paint(ui.Green, "●"), opts.pairTTL, capsLabel(caps))
+	fmt.Fprintf(os.Stderr, "  %s\n", styler.Dim("waiting for a device to pair... (Ctrl-C to cancel)"))
 	return nil
+}
+
+// terminalWidth returns the current terminal's column count, falling back to
+// 80 when stderr is not a terminal (redirected output, no TTY) or the size
+// cannot be read.
+func terminalWidth(f *os.File) int {
+	if !ui.IsTerminal(f) {
+		return 80
+	}
+	if w, _, err := term.GetSize(int(f.Fd())); err == nil && w > 0 {
+		return w
+	}
+	return 80
 }
 
 func parsePairCapabilities(opts options) ([]string, error) {
