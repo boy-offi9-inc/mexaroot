@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -52,10 +53,35 @@ type options struct {
 	tlsKeyFile   string // filled by -tls
 }
 
+// devicesArgvIndex returns the index of the bare "devices" subcommand token,
+// skipping flags and their values, or -1 when argv does not invoke it.
+func devicesArgvIndex(argv []string) int {
+	valued := map[string]bool{
+		"addr": true, "token-file": true, "devices": true, "forward-allow": true,
+		"pair-name": true, "pair-caps": true, "pair-ttl": true, "tls-dir": true, "audit-log": true,
+	}
+	expectValue := false
+	for i, a := range argv {
+		if !expectValue && !strings.HasPrefix(a, "-") {
+			if a == "devices" {
+				return i
+			}
+			return -1
+		}
+		expectValue = strings.HasPrefix(a, "-") && valued[strings.TrimLeft(a, "-")]
+	}
+	return -1
+}
+
 func parseOptions(argv []string) (options, error) {
 	var opts options
-	if len(argv) > 0 && argv[0] == "devices" {
-		return opts, devicesCommand(argv[1:])
+	if idx := devicesArgvIndex(argv); idx >= 0 {
+		// Accept both "mexarootd devices …" and flags before the
+		// subcommand ("mexarootd -devices x.json devices add n") —
+		// hoist the leading flags behind the subcommand so the
+		// devices flagset sees them.
+		args := append(append([]string{}, argv[idx+1:]...), argv[:idx]...)
+		return opts, devicesCommand(args)
 	}
 	flag.CommandLine.Init("mexarootd", flag.ContinueOnError)
 	flag.CommandLine.SetOutput(os.Stderr)
@@ -156,7 +182,6 @@ func devicesCommand(args []string) error {
 	if err := fs.Parse(flagsFirst(args, map[string]bool{"capabilities": true, "devices": true})); err != nil {
 		return err
 	}
-	_ = path
 	store, err := devicesPath(*path)
 	if err != nil {
 		return err
@@ -578,8 +603,43 @@ func printPairOffer(srv *server.Server, opts options, styler ui.Styler, tlsFP st
 	fmt.Fprintf(os.Stderr, "\n    %s\n", styler.BoldPaint(ui.Cyan, "mexaroot pair "+uri))
 	fmt.Fprintf(os.Stderr, "\n  raw (long-press to copy, no indent):\n\n%s\n", uri)
 	fmt.Fprintf(os.Stderr, "\n  %s expires in %s, single use, grants: %s\n", styler.Paint(ui.Green, "●"), opts.pairTTL, capsLabel(caps))
+	if candidates := localCandidateAddrs(); len(candidates) > 0 {
+		fmt.Fprintf(os.Stderr, "\n  %s\n", styler.Paint(ui.Yellow, "! this offer's host is 127.0.0.1 — only devices on this machine can use it as-is"))
+		fmt.Fprintf(os.Stderr, "  for other devices, replace the host with one of this machine's addresses:\n")
+		for _, ip := range candidates {
+			fmt.Fprintf(os.Stderr, "    %s\n", styler.Dim(ip))
+		}
+	}
 	fmt.Fprintf(os.Stderr, "  %s\n", styler.Dim("waiting for a device to pair... (Ctrl-C to cancel)"))
 	return nil
+}
+
+// localCandidateAddrs lists the machine's non-loopback IPv4 addresses so a
+// remotely-bound daemon can tell the operator what to substitute into the
+// 127.0.0.1 offer URI. Capped at 4; empty when only loopback exists.
+func localCandidateAddrs() []string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, ifc := range ifaces {
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if !ok || ipNet.IP.To4() == nil || ipNet.IP.IsLoopback() {
+				continue
+			}
+			out = append(out, ipNet.IP.String())
+			if len(out) >= 4 {
+				return out
+			}
+		}
+	}
+	return out
 }
 
 // terminalWidth returns the current terminal's column count, falling back to

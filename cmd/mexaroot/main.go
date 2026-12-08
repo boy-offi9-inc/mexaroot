@@ -109,7 +109,14 @@ func run(opts options, fs *flag.FlagSet, args []string, out, errOut ui.Styler) (
 		return 1, err
 	}
 
-	url, pin := effectiveURL(opts.url, opts.token, opts.tokenFile)
+	url := opts.url
+	if url == defaultURL {
+		// -url not given: fall back to the URL saved by a previous pair.
+		if saved := loadSavedURL(opts.token, opts.tokenFile); saved != "" {
+			url = saved
+		}
+	}
+	url, pin := effectiveURL(url, opts.token, opts.tokenFile)
 	c, err := client.ConnectPinned(ctx, url, secret, "mexaroot/"+version.VersionString(), pin)
 	if err != nil {
 		return 1, err
