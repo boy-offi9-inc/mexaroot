@@ -415,6 +415,7 @@ func serveContext(opts options, ctx context.Context) error {
 		TLSCertFile:      opts.tlsCertFile,
 		TLSKeyFile:       opts.tlsKeyFile,
 		PairEvent:        pairNotifier(os.Stderr, styler, opts.pair, opts.pairTTL, opts.noColor),
+		DeviceEvent:      deviceNotifier(os.Stderr, styler, opts.noColor),
 	})
 	if err != nil {
 		return err
@@ -481,6 +482,72 @@ func pairNotifier(w io.Writer, styler ui.Styler, pairing bool, ttl time.Duration
 		case "pair_failed":
 			fmt.Fprintf(w, "\n  %s rejected a pairing attempt from %s (bad or expired secret)\n",
 				styler.Paint(ui.Yellow, "!"), styler.Dim(remoteIP))
+		}
+	}
+}
+
+// deviceNotifier returns the server's DeviceEvent hook: live notices when a
+// paired device actually connects, disconnects, uses a message outside its
+// scope, or when a handshake is rejected. Events arrive on the hook's
+// goroutine (i.e. inside live connection handlers), so they go through a
+// buffered channel drained by a dedicated printer goroutine: the hook can
+// never block a connection, and bursts beyond the buffer are dropped rather
+// than stalled. Repeats of the same event within repeatWindow are collapsed
+// so a port scanner cannot flood the terminal; the count is reported when
+// the repeat ends, whether that ends in a repeat, a different event, or
+// silence. Active even without -pair because auth warnings matter on every
+// daemon.
+func deviceNotifier(w io.Writer, styler ui.Styler, noColor bool) func(event, name, remoteIP string) {
+	const (
+		repeatWindow = 10 * time.Second
+		queueSize    = 64
+	)
+	type event struct{ event, name, remoteIP string }
+	queue := make(chan event, queueSize)
+	go func() {
+		var mu sync.Mutex
+		var lastKey string
+		var lastTime time.Time
+		var suppressed int
+		emit := func(line string) {
+			fmt.Fprintf(w, "\n  %s\n", line)
+		}
+		// endRepeat prints the suppressed count when a repeat run ends,
+		// however it ends.
+		endRepeat := func() {
+			if suppressed > 0 {
+				emit(styler.Paint(ui.Gray, fmt.Sprintf("(%d identical events suppressed)", suppressed)))
+				suppressed = 0
+			}
+		}
+		for ev := range queue {
+			mu.Lock()
+			key := ev.event + "|" + ev.name + "|" + ev.remoteIP
+			now := time.Now()
+			if key == lastKey && now.Sub(lastTime) < repeatWindow {
+				suppressed++
+				mu.Unlock()
+				continue
+			}
+			endRepeat()
+			lastKey, lastTime = key, now
+			mu.Unlock()
+			switch ev.event {
+			case "connected":
+				emit(styler.Paint(ui.Green, "●") + " " + styler.Bold(ev.name) + " connected from " + styler.Dim(ev.remoteIP))
+			case "disconnected":
+				emit(styler.Paint(ui.Gray, "○") + " " + ev.name + " disconnected " + styler.Dim(ev.remoteIP))
+			case "capability_denied":
+				emit(styler.Paint(ui.Red, "✗") + " " + styler.Bold(ev.name) + " used a message outside its capability scope " + styler.Dim(ev.remoteIP))
+			case "auth_failed":
+				emit(styler.Paint(ui.Yellow, "!") + " rejected a handshake from " + styler.Dim(ev.remoteIP) + " (bad or unknown token)")
+			}
+		}
+	}()
+	return func(evType, name, remoteIP string) {
+		select {
+		case queue <- event{evType, name, remoteIP}:
+		default: // queue full: drop rather than block a live connection
 		}
 	}
 }

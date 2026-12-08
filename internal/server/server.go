@@ -61,6 +61,14 @@ type Config struct {
 	// ("pair_failed", "", remoteIP) on a rejected secret. It must not block;
 	// long work belongs in a goroutine owned by the caller.
 	PairEvent func(event, name, remoteIP string)
+	// DeviceEvent, when set, fires on security-relevant connection events
+	// for per-device tokens so an operator can watch devices come and go:
+	// ("connected", deviceName, ip) after a successful hello,
+	// ("disconnected", deviceName, ip) when the connection ends,
+	// ("auth_failed", "", ip) on a rejected handshake, and
+	// ("capability_denied", deviceName, ip) when a device uses a message its
+	// token does not cover ("outside the scope"). Must not block.
+	DeviceEvent func(event, name, remoteIP string)
 }
 
 type Server struct {
@@ -174,6 +182,15 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	c.serve(r.Context())
 }
 
+// authFailed records a rejected handshake in the audit log and fires the
+// DeviceEvent hook, so operators see intrusions live, not just in the file.
+func (s *Server) authFailed(remoteIP string) {
+	s.audit.write(AuditEntry{Event: "auth_failed", RemoteIP: hostOf(remoteIP)})
+	if s.cfg.DeviceEvent != nil {
+		s.cfg.DeviceEvent("auth_failed", "", hostOf(remoteIP))
+	}
+}
+
 func requireLoopback(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -198,6 +215,9 @@ type connection struct {
 	// deviceCaps is nil for shared-token connections (full access) and
 	// non-nil for per-device tokens, where it is the capability whitelist.
 	deviceCaps []string
+	// deviceName is set after a successful per-device hello ("" for shared
+	// tokens); it names the device in DeviceEvent notices.
+	deviceName string
 
 	mu         sync.Mutex
 	sessions   map[uint32]runtimes.Session
@@ -220,6 +240,9 @@ func (c *connection) serve(ctx context.Context) {
 		c.closeExecs()
 		c.server.resume.detach(c)
 		c.wg.Wait()
+		if c.deviceName != "" && c.server.cfg.DeviceEvent != nil {
+			c.server.cfg.DeviceEvent("disconnected", c.deviceName, hostOf(c.remoteIP))
+		}
 	}()
 
 	if !c.handshake(ctx) {
@@ -290,20 +313,20 @@ func (c *connection) handshake(ctx context.Context) bool {
 	}
 	if msgType != websocket.MessageText {
 		c.server.limiter.recordFailure(c.remoteIP)
-		c.server.audit.write(AuditEntry{Event: "auth_failed", RemoteIP: hostOf(c.remoteIP)})
+		c.server.authFailed(c.remoteIP)
 		c.conn.Close(websocket.StatusUnsupportedData, "binary frames are not supported")
 		return false
 	}
 	msg, err := wire.Decode(data)
 	if err != nil {
 		c.server.limiter.recordFailure(c.remoteIP)
-		c.server.audit.write(AuditEntry{Event: "auth_failed", RemoteIP: hostOf(c.remoteIP)})
+		c.server.authFailed(c.remoteIP)
 		c.conn.Close(websocket.StatusInvalidFramePayloadData, "malformed message")
 		return false
 	}
 	if msg.Type != wire.TypeHello {
 		c.server.limiter.recordFailure(c.remoteIP)
-		c.server.audit.write(AuditEntry{Event: "auth_failed", RemoteIP: hostOf(c.remoteIP)})
+		c.server.authFailed(c.remoteIP)
 		c.reject(ctx, msg, wire.CodeUnauthorized, "handshake required")
 		return false
 	}
@@ -311,7 +334,7 @@ func (c *connection) handshake(ctx context.Context) bool {
 	var req wire.HelloRequest
 	if err := msg.DecodePayload(&req); err != nil {
 		c.server.limiter.recordFailure(c.remoteIP)
-		c.server.audit.write(AuditEntry{Event: "auth_failed", RemoteIP: hostOf(c.remoteIP)})
+		c.server.authFailed(c.remoteIP)
 		c.send(ctx, errorResponse(msg, err))
 		c.conn.Close(websocket.StatusPolicyViolation, "invalid handshake")
 		return false
@@ -322,7 +345,7 @@ func (c *connection) handshake(ctx context.Context) bool {
 	}
 	if !deviceOK && !auth.Equal(req.Token, c.server.cfg.Token) {
 		c.server.limiter.recordFailure(c.remoteIP)
-		c.server.audit.write(AuditEntry{Event: "auth_failed", RemoteIP: hostOf(c.remoteIP)})
+		c.server.authFailed(c.remoteIP)
 		c.reject(ctx, msg, wire.CodeUnauthorized, "invalid token")
 		return false
 	}
@@ -348,6 +371,10 @@ func (c *connection) handshake(ctx context.Context) bool {
 	c.server.limiter.success(c.remoteIP)
 	if deviceOK {
 		c.server.audit.write(AuditEntry{Event: "device_auth", RemoteIP: hostOf(c.remoteIP), Detail: device.Name})
+		c.deviceName = device.Name
+		if c.server.cfg.DeviceEvent != nil {
+			c.server.cfg.DeviceEvent("connected", device.Name, hostOf(c.remoteIP))
+		}
 	}
 	c.send(ctx, resp)
 	return true
@@ -438,6 +465,9 @@ func (c *connection) respond(ctx context.Context, msg wire.Message) {
 	// so file push/pull can be separated and spectator devices can list
 	// but not type.
 	if cap, needed := deviceCapabilityFor(msg.Type); c.deviceCaps != nil && needed && !auth.HasCapability(c.deviceCaps, cap) {
+		if c.server.cfg.DeviceEvent != nil {
+			c.server.cfg.DeviceEvent("capability_denied", c.deviceName, hostOf(c.remoteIP))
+		}
 		c.send(ctx, wire.NewErrorResponse(msg, wire.CodeForbidden, "device token lacks the "+cap+" capability"))
 		return
 	}
