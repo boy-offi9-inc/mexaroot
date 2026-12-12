@@ -112,3 +112,21 @@ func TestExecMissingBinary(t *testing.T) {
 		t.Fatalf("expected a start failure, got %v", err)
 	}
 }
+
+// Root confines file transfers. On Termux the app sandbox cannot open "/", so
+// Root must fall back to the Termux home directory (regression for the
+// "open runtime root: open /: permission denied" push/pull failure).
+func TestRootOnTermuxIsHome(t *testing.T) {
+	if runtime.GOOS == "android" {
+		t.Skip("android build always roots at home")
+	}
+	t.Setenv("TERMUX_VERSION", "1")
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Skip("no home dir in test env")
+	}
+	r := &Runtime{}
+	if got := r.Root(); got != home {
+		t.Fatalf("Root() on Termux = %q, want home %q", got, home)
+	}
+}

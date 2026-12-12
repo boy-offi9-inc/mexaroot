@@ -89,8 +89,17 @@ func (r *Runtime) StartSession(_ context.Context, req runtimes.SessionRequest) (
 	}, req.Cols, req.Rows)
 }
 
-// Root reports the host file system, which is what commands run in.
+// Root reports the tree file transfers are confined to (paths in file
+// messages are relative to it). On a plain host that is the whole file
+// system; on Termux the app sandbox cannot open "/", so transfers are
+// confined to the Termux home directory instead — regression fix for the
+// "open runtime root: open /: permission denied" push/pull failure.
 func (r *Runtime) Root() string {
+	if isTermux() {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			return home
+		}
+	}
 	return string(filepath.Separator)
 }
 

@@ -88,6 +88,10 @@ func TestRenderStatusPlain(t *testing.T) {
 }
 
 func TestRunChecksHealthy(t *testing.T) {
+	// Isolate from a real ~/.config/mexaroot: a pinned fingerprint from an
+	// actual pairing flips doctor to wss and breaks the plain test daemon.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "xdg"))
 	address := startTestServer(t, "secret")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -108,6 +112,8 @@ func TestRunChecksHealthy(t *testing.T) {
 }
 
 func TestRunChecksWrongToken(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "xdg"))
 	address := startTestServer(t, "secret")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
