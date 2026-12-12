@@ -14,8 +14,14 @@ import (
 // goes through the same daemon connection and auth as the CLI, so the MCP
 // surface adds no new privileges - it can only do what the token allows.
 //
-// Read-only mode (server-level) hides exec/push/shell_input; the allowlist
-// is implemented by simply not registering tools the operator excluded.
+// Tools are hidden when the negotiated device capabilities cannot back them
+// (not registered, so not listed and not callable), alongside the operator's
+// -read-only switch and allowlist.
+type toolDef struct {
+	tool    Tool
+	handler Handler
+}
+
 func RegisterTools(s *Server, c *client.Client, allowed []string) error {
 	var runtimes wire.RuntimeListResponse
 	if err := c.Call(context.Background(), wire.TypeRuntimeList, nil, &runtimes); err != nil {
@@ -30,10 +36,6 @@ func RegisterTools(s *Server, c *client.Client, allowed []string) error {
 		runtimeDesc = "runtime to run in"
 	}
 
-	type toolDef struct {
-		tool    Tool
-		handler Handler
-	}
 	defs := []toolDef{
 		{
 			tool: Tool{
@@ -159,13 +161,50 @@ func RegisterTools(s *Server, c *client.Client, allowed []string) error {
 		},
 	}
 
+	for _, d := range filterTools(defs, c, allowed) {
+		s.Register(d.tool, d.handler)
+	}
+	return nil
+}
+
+// filterTools applies the operator allowlist and the device-capability gate.
+// A filtered tool is never registered, so it is hidden from tools/list AND
+// refused on call — matching the read-only property, but driven by the token
+// rather than only by the -read-only flag.
+func filterTools(defs []toolDef, c *client.Client, allowed []string) []toolDef {
+	out := defs[:0:0]
 	for _, d := range defs {
 		if len(allowed) > 0 && !contains(allowed, d.tool.Name) {
 			continue // allowlist: not registered, so not listed and not callable
 		}
-		s.Register(d.tool, d.handler)
+		if cap := requiredCap(d.tool.Name); cap != "" && !hasCapability(c, cap) {
+			continue // device token lacks the capability: hidden, not just refused
+		}
+		out = append(out, d)
 	}
-	return nil
+	return out
+}
+
+// requiredCap names the wire capability a tool's requests need; empty means
+// every device can use it. Kept as a plain switch like isMutating: a new tool
+// must declare which capability backs it at registration review.
+func requiredCap(name string) string {
+	switch name {
+	case "exec":
+		return wire.CapabilityExec
+	case "push", "pull":
+		return wire.CapabilityFile
+	}
+	return ""
+}
+
+func hasCapability(c *client.Client, cap string) bool {
+	for _, v := range c.Capabilities {
+		if v == cap {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(list []string, s string) bool {
