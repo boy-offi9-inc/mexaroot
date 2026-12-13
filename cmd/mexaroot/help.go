@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/boy-offi9-inc/mexaroot/internal/ui"
 	"github.com/boy-offi9-inc/mexaroot/internal/version"
@@ -64,6 +65,57 @@ func commandNames() []string {
 		names = append(names, command.name)
 	}
 	return names
+}
+
+// usageLines documents each subcommand's argv shape for offline `-h` output —
+// per-subcommand help must not dial the daemon.
+var usageLines = map[string]string{
+	"runtimes":  "mexaroot runtimes",
+	"exec":      "mexaroot exec <runtime> [--stream] [--] <command> [args...]",
+	"push":      "mexaroot push <runtime> <local> <remote>",
+	"pull":      "mexaroot pull <runtime> <remote> <local>",
+	"shell":     "mexaroot shell [runtime]",
+	"attach":    "mexaroot attach <session>",
+	"sessions":  "mexaroot sessions",
+	"forward":   "mexaroot forward <local-port> <host> <port>",
+	"pair":      "mexaroot pair <mexaroot://pair URI>",
+	"status":    "mexaroot status",
+	"mcp":       "mexaroot mcp",
+	"doctor":    "mexaroot doctor",
+	"completion": "mexaroot completion <bash|zsh|fish>",
+}
+
+func wantsHelp(args []string) bool {
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			return true
+		}
+	}
+	return false
+}
+
+func printCommandHelp(w io.Writer, s ui.Styler, name string) {
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "  %s\n\n", s.Section("Usage"))
+	if line, ok := usageLines[name]; ok {
+		fmt.Fprintf(w, "    %s\n\n", line)
+	} else {
+		fmt.Fprintf(w, "    %s %s\n\n", s.Bold("mexaroot"), name)
+	}
+	for _, command := range commands {
+		if command.name == name {
+			fmt.Fprintf(w, "  %s\n", s.Section("Summary"))
+			fmt.Fprintf(w, "    %s\n\n", command.summary)
+			break
+		}
+	}
+	fmt.Fprintln(w, "  "+s.Section("Examples"))
+	for _, example := range examples {
+		if strings.HasPrefix(example, "mexaroot "+name+" ") || example == "mexaroot "+name {
+			fmt.Fprintf(w, "    %s %s\n", s.Dim("$"), example)
+		}
+	}
+	fmt.Fprintln(w)
 }
 
 func printHelp(w io.Writer, s ui.Styler, fs *flag.FlagSet) {

@@ -95,6 +95,12 @@ func run(opts options, fs *flag.FlagSet, args []string, out, errOut ui.Styler) (
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	// per-subcommand help must print offline — never dial the daemon
+	if wantsHelp(args[1:]) {
+		printCommandHelp(os.Stdout, out, name)
+		return 0, nil
+	}
+
 	switch name {
 	case "completion":
 		return completionCommand(args[1:], fs)
