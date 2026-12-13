@@ -31,6 +31,11 @@ version bumps.
   contents) instead of the org default.
 
 ### Added
+
+- `mexarootd -detach-grace <duration>`: how long a detached shell session
+  survives without a connection before it is closed (default 5m). Surfaces
+  the existing registry knob as a flag, so sessions can ride out long phone
+  doze windows.
 - Termux install script: `scripts/install-termux.sh` — resolves the latest
   release (or `MEXAROOT_VERSION`), verifies the SHA-256 against
   `checksums.txt`, installs both binaries into `$PREFIX/bin`, and aborts
@@ -72,6 +77,16 @@ version bumps.
   (ADR 0014).
 
 ### Fixed
+
+- File transfer errors no longer double-wrap: a classified wire error passed
+  through `doneEvent` produced `internal: internal: …` on the client. Wire
+  errors now survive `fileError` and `doneEvent` unchanged, with regression
+  tests.
+- `mexaroot status` shows the URL actually dialed (upgraded to `wss://` when
+  a TLS pin is saved) instead of the raw configured `ws://` address.
+- The MCP server hides `push` from devices without the write grant: the hello
+  now advertises `files.write` alongside the coarse `file` capability, so
+  read-only devices see `pull` but not a push tool that would only fail.
 
 - Termux crash at startup: the daemon died with `SIGSYS: bad system call` on
   Android because Go 1.26's `exec.LookPath` reaches the filesystem through
