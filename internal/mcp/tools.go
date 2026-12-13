@@ -192,7 +192,11 @@ func requiredCap(name string) string {
 	switch name {
 	case "exec":
 		return wire.CapabilityExec
-	case "push", "pull":
+	case "push":
+		// Push mutates, so it needs the finer write grant advertised by
+		// the hello, not just the coarse file capability (pull stays read).
+		return "files.write"
+	case "pull":
 		return wire.CapabilityFile
 	}
 	return ""

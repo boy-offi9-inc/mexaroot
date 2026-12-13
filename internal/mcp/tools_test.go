@@ -14,7 +14,7 @@ import (
 func TestRequiredCap(t *testing.T) {
 	cases := map[string]string{
 		"exec":          wire.CapabilityExec,
-		"push":          wire.CapabilityFile,
+		"push":          "files.write",
 		"pull":          wire.CapabilityFile,
 		"status":        "",
 		"list_runtimes": "",
@@ -78,7 +78,7 @@ func namesUnsortedEqual(a, b []string) bool {
 }
 
 func TestFilterToolsHidesUnbackedTools(t *testing.T) {
-	full := &client.Client{Capabilities: []string{wire.CapabilityExec, wire.CapabilityFile, wire.CapabilitySession}}
+	full := &client.Client{Capabilities: []string{wire.CapabilityExec, wire.CapabilityFile, wire.CapabilitySession, "files.write"}}
 	readonly := &client.Client{Capabilities: []string{wire.CapabilityFile}}
 	empty := &client.Client{}
 
@@ -96,8 +96,8 @@ func TestFilterToolsHidesUnbackedTools(t *testing.T) {
 	for _, d := range filterTools(all, readonly, nil) {
 		s2.Register(d.tool, d.handler)
 	}
-	if got := registeredNames(s2); !namesEqual(got, []string{"push", "pull", "status", "list_runtimes"}) {
-		t.Errorf("file-only device: got %v (exec must be hidden)", got)
+	if got := registeredNames(s2); !namesEqual(got, []string{"pull", "status", "list_runtimes"}) {
+		t.Errorf("read-only device: got %v (exec and push must be hidden)", got)
 	}
 
 	s3 := NewServer(false)
