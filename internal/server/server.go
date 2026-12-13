@@ -412,16 +412,24 @@ func deviceCapabilityFor(msgType string) (string, bool) {
 // capability list, narrowed by a per-device whitelist when the connection
 // authenticated with a device token.
 func (c *connection) effectiveCapabilities() []string {
-	if c.deviceCaps == nil {
-		return c.server.capabilities
-	}
+	canWrite := c.deviceCaps == nil || auth.HasCapability(c.deviceCaps, auth.CapFilesWrite)
 	var out []string
-	for _, cap := range c.server.capabilities {
-		// The device vocabulary is finer than the protocol's: grant the
-		// coarse protocol capability if any device capability maps to it.
-		if deviceGrantedForProtocol(cap, c.deviceCaps) {
-			out = append(out, cap)
+	if c.deviceCaps == nil {
+		out = append(out, c.server.capabilities...)
+	} else {
+		for _, cap := range c.server.capabilities {
+			// The device vocabulary is finer than the protocol's: grant the
+			// coarse protocol capability if any device capability maps to it.
+			if deviceGrantedForProtocol(cap, c.deviceCaps) {
+				out = append(out, cap)
+			}
 		}
+	}
+	// The protocol's file capability covers both read and write, but push
+	// needs the finer write grant. Advertise it so MCP clients can hide
+	// push from read-only devices instead of offering a tool that fails.
+	if canWrite && c.server.has(wire.CapabilityFile) && !slices.Contains(out, "files.write") {
+		out = append(out, "files.write")
 	}
 	return out
 }
