@@ -215,6 +215,10 @@ type connection struct {
 	// deviceCaps is nil for shared-token connections (full access) and
 	// non-nil for per-device tokens, where it is the capability whitelist.
 	deviceCaps []string
+	// deviceToken is the raw per-device token from the hello; the serve loop
+	// re-verifies it against the store so a revoked or rotated device is
+	// dropped mid-connection, not just refused at the next handshake.
+	deviceToken string
 	// deviceName is set after a successful per-device hello ("" for shared
 	// tokens); it names the device in DeviceEvent notices.
 	deviceName string
@@ -247,6 +251,11 @@ func (c *connection) serve(ctx context.Context) {
 
 	if !c.handshake(ctx) {
 		return
+	}
+
+	if c.deviceToken != "" && c.server.cfg.Devices != nil {
+		stopWatcher := c.watchRevocation(ctx)
+		defer stopWatcher()
 	}
 
 	inflight := make(chan struct{}, maxInflight)
@@ -351,6 +360,7 @@ func (c *connection) handshake(ctx context.Context) bool {
 	}
 	if deviceOK {
 		c.deviceCaps = device.Capabilities
+		c.deviceToken = req.Token
 	}
 	version, ok := wire.Negotiate(req.Protocol, wire.SupportedVersions)
 	if !ok {
