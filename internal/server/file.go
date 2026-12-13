@@ -298,7 +298,14 @@ func (c *connection) sendChunk(ctx context.Context, stream uint32, data []byte) 
 func (c *connection) doneEvent(ctx context.Context, stream uint32, err error) {
 	payload := wire.FileDone{OK: err == nil}
 	if err != nil {
-		payload.Error = &wire.Error{Code: wire.CodeInternal, Message: err.Error()}
+		// Preserve an existing wire error as-is: re-wrapping its Error()
+		// string used to produce "internal: internal: …" on the client.
+		var werr *wire.Error
+		if errors.As(err, &werr) {
+			payload.Error = werr
+		} else {
+			payload.Error = &wire.Error{Code: wire.CodeInternal, Message: err.Error()}
+		}
 	}
 	c.sendEvent(ctx, wire.TypeFileDone, stream, payload)
 }
@@ -402,6 +409,10 @@ func fileMode(mode uint32) os.FileMode {
 }
 
 func fileError(op string, err error) error {
+	var werr *wire.Error
+	if errors.As(err, &werr) {
+		return werr // already classified; do not re-wrap
+	}
 	msg := err.Error()
 	switch {
 	case errors.Is(err, os.ErrNotExist):
