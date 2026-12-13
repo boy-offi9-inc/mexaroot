@@ -111,6 +111,36 @@ func TestForwardRejectsNonLoopback(t *testing.T) {
 	expectError(t, resp, wire.CodeInvalidRequest)
 }
 
+// Regression: a non-empty allowlist must never lock out loopback egress —
+// the documented contract is "loopback targets are always allowed". A typo'd
+// entry like 127.0.0.1:* used to silently disable loopback forwarding.
+func TestForwardLoopbackAllowedDespiteAllowlist(t *testing.T) {
+	echo := startEcho(t)
+	host, portStr, _ := net.SplitHostPort(echo)
+	port := atoi(portStr)
+
+	srv, err := New(Config{
+		Addr:         "127.0.0.1:0",
+		Token:        testToken,
+		Version:      "test",
+		Registry:     newTestRegistry(t),
+		ForwardAllow: []string{"example.invalid"}, // allowlist that matches nothing
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	ctx, conn := dial(t, "ws"+strings.TrimPrefix(ts.URL, "http")+"/ws")
+	authenticate(ctx, t, conn)
+
+	resp := forwardOpen(ctx, t, conn, host, port)
+	if resp.OK == nil || !*resp.OK {
+		t.Fatalf("loopback forward blocked by allowlist: %+v", resp.Error)
+	}
+}
+
 func TestForwardAllowlistPermitsOtherHosts(t *testing.T) {
 	echo := startEcho(t)
 	host, portStr, _ := net.SplitHostPort(echo)

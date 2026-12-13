@@ -192,6 +192,9 @@ func (s *Server) checkForwardTarget(host string) error {
 	if host == "" {
 		return &wire.Error{Code: wire.CodeInvalidRequest, Message: "host is required"}
 	}
+	if isLoopbackTarget(host) {
+		return nil
+	}
 	if len(s.cfg.ForwardAllow) > 0 {
 		for _, h := range s.cfg.ForwardAllow {
 			if h == "*" || h == host {
@@ -200,22 +203,34 @@ func (s *Server) checkForwardTarget(host string) error {
 		}
 		return &wire.Error{Code: wire.CodeUnsupported, Message: "forwarding to " + host + " is not allowed"}
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		// hostname: resolve and require every address to be loopback
-		addrs, err := net.LookupHost(host)
-		if err != nil || len(addrs) == 0 {
-			return &wire.Error{Code: wire.CodeInvalidRequest, Message: "cannot resolve " + host}
-		}
-		for _, a := range addrs {
-			if ip = net.ParseIP(a); ip == nil || !ip.IsLoopback() {
-				return &wire.Error{Code: wire.CodeUnsupported, Message: "forwarding to " + host + " is not allowed (loopback only; start the daemon with a forward allowlist to permit other targets)"}
-			}
-		}
-		return nil
+	// no allowlist: hostnames must resolve entirely to loopback
+	addrs, err := net.LookupHost(host)
+	if err != nil || len(addrs) == 0 {
+		return &wire.Error{Code: wire.CodeInvalidRequest, Message: "cannot resolve " + host}
 	}
-	if !ip.IsLoopback() {
-		return &wire.Error{Code: wire.CodeUnsupported, Message: "forwarding to " + host + " is not allowed (loopback only; start the daemon with a forward allowlist to permit other targets)"}
+	for _, a := range addrs {
+		if aip := net.ParseIP(a); aip == nil || !aip.IsLoopback() {
+			return &wire.Error{Code: wire.CodeUnsupported, Message: "forwarding to " + host + " is not allowed (loopback only; start the daemon with a forward allowlist to permit other targets)"}
+		}
 	}
 	return nil
+}
+
+// isLoopbackTarget reports whether host is a loopback IP or a hostname whose
+// DNS records are all loopback. Loopback targets are always allowed so a
+// non-empty allowlist can never lock out the daemon's own loopback egress.
+func isLoopbackTarget(host string) bool {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	addrs, err := net.LookupHost(host)
+	if err != nil || len(addrs) == 0 {
+		return false
+	}
+	for _, a := range addrs {
+		if ip := net.ParseIP(a); ip == nil || !ip.IsLoopback() {
+			return false
+		}
+	}
+	return true
 }

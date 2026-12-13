@@ -134,15 +134,28 @@ func main() {
 	}
 }
 
+// splitAllow parses -forward-allow. Entries are bare hosts; a ":port" suffix
+// (including ":*") is stripped with a warning — the wildcard-port form is a
+// common typo that would otherwise silently never match and, worse, replace
+// the loopback default.
 func splitAllow(s string) []string {
 	if s == "" {
 		return nil
 	}
 	parts := strings.Split(s, ",")
-	for i := range parts {
-		parts[i] = strings.TrimSpace(parts[i])
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if h, _, err := net.SplitHostPort(p); err == nil && h != "" && h != "*" {
+			log.Printf("mexarootd: forward-allow entry %q has a port suffix; using host %q (allowlist entries are bare hosts)", p, h)
+			p = h
+		}
+		out = append(out, p)
 	}
-	return parts
+	return out
 }
 
 func loadToken(path string) (string, error) {
