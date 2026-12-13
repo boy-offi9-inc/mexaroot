@@ -47,6 +47,7 @@ type options struct {
 	pairCaps     string
 	pairAll      bool
 	pairTTL      time.Duration
+	detachGrace  time.Duration
 	tls          bool
 	tlsDir       string
 	tlsCertFile  string // filled by -tls
@@ -59,6 +60,7 @@ func devicesArgvIndex(argv []string) int {
 	valued := map[string]bool{
 		"addr": true, "token-file": true, "devices": true, "forward-allow": true,
 		"pair-name": true, "pair-caps": true, "pair-ttl": true, "tls-dir": true, "audit-log": true,
+		"detach-grace": true,
 	}
 	expectValue := false
 	for i, a := range argv {
@@ -98,6 +100,7 @@ func parseOptions(argv []string) (options, error) {
 	flag.StringVar(&opts.pairCaps, "pair-caps", "", "capabilities to grant the paired device: exec, shell, files.read, files.write, forward, files (default: read-only)")
 	flag.BoolVar(&opts.pairAll, "pair-all", false, "grant the paired device every capability")
 	flag.DurationVar(&opts.pairTTL, "pair-ttl", server.DefaultPairTTL, "how long the pairing offer stays valid")
+	flag.DurationVar(&opts.detachGrace, "detach-grace", server.DefaultDetachGrace, "how long a detached shell session survives without a connection before it is closed")
 	flag.BoolVar(&opts.tls, "tls", false, "serve TLS (wss) with a persistent self-signed certificate; pair offers carry the pinned fingerprint")
 	flag.StringVar(&opts.tlsDir, "tls-dir", "", "directory for the TLS certificate and key (default: next to the token file)")
 	printToken := flag.Bool("print-token", false, "print the pairing token and exit")
@@ -450,6 +453,7 @@ func serveContext(opts options, ctx context.Context) error {
 		AllowNonLoopback: opts.allowRemote,
 		AuditPath:        opts.auditFile,
 		ForwardAllow:     splitAllow(opts.forwardAllow),
+		DetachGrace:      opts.detachGrace,
 		TLSCertFile:      opts.tlsCertFile,
 		TLSKeyFile:       opts.tlsKeyFile,
 		PairEvent:        pairNotifier(os.Stderr, styler, opts.pair, opts.pairTTL, opts.noColor),
