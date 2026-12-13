@@ -149,7 +149,7 @@ func run(opts options, fs *flag.FlagSet, args []string, out, errOut ui.Styler) (
 	case "forward":
 		return forwardCommand(ctx, c, args[1:])
 	case "status":
-		return statusCommand(ctx, c, opts, out)
+		return statusCommand(ctx, c, opts, url, out)
 	default:
 		return 2, fmt.Errorf("unknown command %q (run mexaroot help)", name)
 	}

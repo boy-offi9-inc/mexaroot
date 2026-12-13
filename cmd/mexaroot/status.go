@@ -30,8 +30,8 @@ type statusReport struct {
 	LatencyMS    *float64      `json:"latency_ms,omitempty"`
 }
 
-func statusCommand(ctx context.Context, c *client.Client, opts options, s ui.Styler) (int, error) {
-	report, err := collectStatus(ctx, c, opts.url)
+func statusCommand(ctx context.Context, c *client.Client, opts options, url string, s ui.Styler) (int, error) {
+	report, err := collectStatus(ctx, c, url)
 	if err != nil {
 		return 1, err
 	}
