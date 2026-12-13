@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"sort"
 	"testing"
 
 	"github.com/boy-offi9-inc/mexaroot/internal/client"
@@ -52,10 +53,19 @@ func registeredNames(s *Server) []string {
 	for _, tool := range s.listTools() {
 		out = append(out, tool.Name)
 	}
+	sort.Strings(out) // listTools walks a map: order is not stable across runs
 	return out
 }
 
 func namesEqual(a, b []string) bool {
+	a = append([]string(nil), a...)
+	b = append([]string(nil), b...)
+	sort.Strings(a)
+	sort.Strings(b)
+	return namesUnsortedEqual(a, b)
+}
+
+func namesUnsortedEqual(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
