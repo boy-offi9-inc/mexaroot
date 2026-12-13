@@ -7,6 +7,8 @@ version bumps.
 
 ## Unreleased
 
+## v0.2.2 - 2026-12-13
+
 ### Security
 - Built-in TLS with a pinned certificate fingerprint: `mexarootd -tls` serves
   `wss` with a persistent self-signed certificate (ECDSA P-256, key mode 0600,
