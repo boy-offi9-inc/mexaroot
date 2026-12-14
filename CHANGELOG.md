@@ -7,6 +7,26 @@ version bumps.
 
 ## Unreleased
 
+### Fixed
+- Oversized shell input no longer kills the session: stdin is chunked into
+  512 KiB frames, so pasting megabytes into `mexaroot shell` keeps the
+  connection alive instead of tripping the daemon's 1 MiB websocket read
+  limit and tearing the connection down.
+- Buffered `exec` now delivers output past 1 MiB. The response frame (up to
+  8 MiB stdout plus 8 MiB stderr) exceeded the client's websocket read
+  limit, which closed the connection with `exec.run: connection closed`
+  instead of returning the result; the client read limit now covers the
+  documented per-stream cap.
+
+### Added
+- `mexaroot exec --notify` sends a best-effort notification when the command
+  finishes (exit code and duration; " (cancelled)" on cancel). Works in
+  before-or-after-runtime flag positions and alongside `--stream`; without
+  Termux:API installed it prints one stderr hint and never affects the result.
+- Wire-level regression battery for the session surface (malformed payloads,
+  giant frames, geometry abuse, attach conflicts, the 16-session cap) and a
+  live PTY integration test over the full wire path (echo, resize, TERM, exit).
+
 ## v0.2.2 - 2026-12-13
 
 ### Security
