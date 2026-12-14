@@ -34,6 +34,12 @@ version bumps.
 
 ### Added
 
+- `mexaroot exec --notify`: posts a Termux notification (exit code and
+  duration) when the remote command completes, so a phone can start a long
+  job, lock the screen and come back when it is done. Best-effort: without
+  the Termux:API app and `termux-api` package the command result is
+  unaffected and one stderr hint explains the setup. The flag works in both
+  `--stream` and buffered exec, before or after the runtime.
 - `mexarootd -detach-grace <duration>`: how long a detached shell session
   survives without a connection before it is closed (default 5m). Surfaces
   the existing registry knob as a flag, so sessions can ride out long phone

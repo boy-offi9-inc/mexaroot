@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/boy-offi9-inc/mexaroot/internal/client"
@@ -19,12 +20,13 @@ import (
 const cancelGrace = 5 * time.Second
 
 // execStreamCommand runs argv in target over exec.start/exec.output/exec.end
-// and returns the command's exit code.
-func execStreamCommand(ctx context.Context, c *client.Client, target string, argv []string, jsonMode bool) (int, error) {
+// and returns the command's exit code. notify posts a termux-notification
+// when the stream ends, cancelled or not.
+func execStreamCommand(ctx context.Context, c *client.Client, target string, argv []string, jsonMode bool, notify bool) (int, error) {
 	if jsonMode {
 		return 2, errors.New("--json is not supported with --stream; plain exec -j gives the buffered JSON")
 	}
-
+	started := time.Now()
 	stream, err := c.ExecStream(ctx, wire.ExecStartRequest{Runtime: target, Argv: argv})
 	if err != nil {
 		return 1, fmt.Errorf("exec: %w", err)
@@ -38,13 +40,20 @@ func execStreamCommand(ctx context.Context, c *client.Client, target string, arg
 			bgCtx, stop := context.WithTimeout(context.Background(), cancelGrace)
 			_ = c.ExecCancel(bgCtx, stream)
 			_ = stop
-			return drainExecEnd(c, stream, cancelGrace), nil
+			code := drainExecEnd(c, stream, cancelGrace)
+			if notify {
+				notifyDone(strings.Join(argv, " ")+" (cancelled)", started, code)
+			}
+			return code, nil
 		case ev, ok := <-c.Events():
 			if !ok {
 				return 1, client.ErrClosed
 			}
 			code, done, err := handleExecEvent(ev, stream, os.Stdout, os.Stderr)
 			if done {
+				if notify {
+					notifyDone(strings.Join(argv, " "), started, code)
+				}
 				return code, err
 			}
 		}

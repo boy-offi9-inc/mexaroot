@@ -17,7 +17,7 @@ type commandInfo struct {
 
 var commands = []commandInfo{
 	{"runtimes", "List the runtimes known to the daemon"},
-	{"exec", "Run a command in a runtime (--stream: live output, Ctrl-C cancels)"},
+	{"exec", "Run a command in a runtime (--stream: live output, Ctrl-C cancels; --notify: Termux notification on completion)"},
 	{"push", "Copy a local file into a runtime"},
 	{"pull", "Copy a file from a runtime to this machine"},
 	{"shell", "Open an interactive shell, choosing a runtime if none is given"},
@@ -71,7 +71,7 @@ func commandNames() []string {
 // per-subcommand help must not dial the daemon.
 var usageLines = map[string]string{
 	"runtimes":   "mexaroot runtimes",
-	"exec":       "mexaroot exec <runtime> [--stream] [--] <command> [args...]",
+	"exec":       "mexaroot exec [--stream] [--notify] <runtime> [--] <command> [args...]",
 	"push":       "mexaroot push <runtime> <local> <remote>",
 	"pull":       "mexaroot pull <runtime> <remote> <local>",
 	"shell":      "mexaroot shell [runtime]",

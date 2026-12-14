@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"time"
 
 	"github.com/boy-offi9-inc/mexaroot/internal/auth"
 	"github.com/boy-offi9-inc/mexaroot/internal/client"
@@ -273,27 +274,23 @@ func listRuntimes(ctx context.Context, c *client.Client, opts options, s ui.Styl
 }
 
 func execCommand(ctx context.Context, c *client.Client, opts options, args []string) (int, error) {
-	errUsage := errors.New("usage: mexaroot exec <runtime> [--] <command> [args...]")
+	errUsage := errors.New("usage: mexaroot exec [--stream] [--notify] <runtime> [--] <command> [args...]")
+	if len(args) < 2 {
+		return 2, errUsage
+	}
+
+	// exec-only flags (--stream, --notify) are stripped before the runtime
+	// is picked, so both `exec --notify <runtime> …` and the documented
+	// `exec <runtime> [--stream] [--notify] …` orders work.
+	stream := false
+	notify := false
+	args, stream, notify = scanExecFlags(args)
 	if len(args) < 2 {
 		return 2, errUsage
 	}
 	target := args[0]
 	argv := args[1:]
-
-	// exec-specific flag: --stream prints output live and makes Ctrl-C
-	// cancel the remote command. Scanned before the argv "--" separator
-	// (everything after it belongs to the remote command).
-	stream := false
-	for i, a := range argv {
-		if a == "--" {
-			break
-		}
-		if a == "--stream" || a == "-stream" {
-			argv = append(argv[:i:i], argv[i+1:]...)
-			stream = true
-			break
-		}
-	}
+	argv, _, _ = scanExecFlags(argv)
 
 	if argv[0] == "--" {
 		argv = argv[1:]
@@ -303,13 +300,17 @@ func execCommand(ctx context.Context, c *client.Client, opts options, args []str
 	}
 
 	if stream {
-		return execStreamCommand(ctx, c, target, argv, opts.json)
+		return execStreamCommand(ctx, c, target, argv, opts.json, notify)
 	}
 
+	started := time.Now()
 	var resp wire.ExecResponse
 	err := c.Call(ctx, wire.TypeExecRun, wire.ExecRequest{Runtime: target, Argv: argv}, &resp)
 	if err != nil {
 		return 1, err
+	}
+	if notify {
+		notifyDone(strings.Join(argv, " "), started, resp.ExitCode)
 	}
 
 	if opts.json {
