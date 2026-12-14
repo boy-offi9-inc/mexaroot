@@ -8,6 +8,7 @@ package main
 // unaffected and one stderr hint explains how to enable it.
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -58,14 +59,17 @@ func notifyDone(title string, started time.Time, exitCode int) {
 	if exitCode != 0 {
 		status += " — failed"
 	}
+	// A hung notifier must never hold the command's exit hostage.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	// termux-notification takes the body as a positional argument; keep it
 	// single-line and short so the Android notification stays readable.
 	body := title
 	if i := strings.IndexByte(body, '\n'); i >= 0 {
 		body = body[:i]
 	}
-	cmd := exec.Command(path, "--title", "mexaroot: "+body, "--content", status)
-	if err := cmd.Run(); err != nil {
+	cmd := exec.CommandContext(ctx, path, "--title", "mexaroot: "+body, "--content", status)
+	if err := cmd.Run(); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(os.Stderr, "mexaroot: notification failed: %v\n", err)
 	}
 }

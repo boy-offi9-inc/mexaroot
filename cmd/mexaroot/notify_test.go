@@ -8,28 +8,49 @@ import (
 	"time"
 )
 
-// notifyDone must invoke the notifier with a single-line title and a body
-// carrying the exit code and duration — and swallow notifier failures.
-func TestNotifyDoneInvokesNotifier(t *testing.T) {
-	dir := t.TempDir()
-	seen := ""
-	fake := filepath.Join(dir, "fake-notify")
-	script := "#!/bin/sh\nprintf '%s' \"$*\" > " + filepath.Join(dir, "args") + "\n"
-	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+// TestMain doubles as the fake notifier: when re-invoked by notifyDone with
+// MEXAROOT_TEST_NOTIFY_OUT set, it records its arguments and exits — the
+// cross-platform way to fake an external tool in tests (no shell scripts,
+// so the same fake runs on Windows CI).
+func TestMain(m *testing.M) {
+	if out := os.Getenv("MEXAROOT_TEST_NOTIFY_OUT"); out != "" {
+		_ = os.WriteFile(out, []byte(strings.Join(os.Args[1:], " ")), 0o644)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// fakeNotifier returns the current test binary as a stand-in notifier and
+// points its output file at dir/args.
+func fakeNotifier(t *testing.T) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	// Point LookPath at the fake by testing through a renamed variable.
+	t.Setenv("MEXAROOT_TEST_NOTIFY_OUT", filepath.Join(t.TempDir(), "args"))
+	return exe
+}
+
+func readArgs(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(os.Getenv("MEXAROOT_TEST_NOTIFY_OUT"))
+	if err != nil {
+		t.Fatalf("notifier not invoked: %v", err)
+	}
+	return string(raw)
+}
+
+// notifyDone must invoke the notifier with a single-line title and a body
+// carrying the exit code — and swallow notifier failures.
+func TestNotifyDoneInvokesNotifier(t *testing.T) {
 	old := notifyCommand
-	notifyCommand = fake
+	notifyCommand = fakeNotifier(t)
 	defer func() { notifyCommand = old }()
 
 	notifyDone("sleep 30", time.Now().Add(-30*time.Second), 0)
 
-	raw, err := os.ReadFile(filepath.Join(dir, "args"))
-	if err != nil {
-		t.Fatalf("notifier not invoked: %v", err)
-	}
-	seen = string(raw)
+	seen := readArgs(t)
 	if !strings.Contains(seen, "--title") || !strings.Contains(seen, "mexaroot: sleep 30") {
 		t.Errorf("title missing: %q", seen)
 	}
@@ -42,20 +63,14 @@ func TestNotifyDoneInvokesNotifier(t *testing.T) {
 }
 
 func TestNotifyDoneBodyMarksFailure(t *testing.T) {
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "fake-notify")
-	script := "#!/bin/sh\nprintf '%s' \"$*\" > " + filepath.Join(dir, "args") + "\n"
-	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	old := notifyCommand
-	notifyCommand = fake
+	notifyCommand = fakeNotifier(t)
 	defer func() { notifyCommand = old }()
 
 	notifyDone("make", time.Now(), 2)
-	raw, _ := os.ReadFile(filepath.Join(dir, "args"))
-	if !strings.Contains(string(raw), "exit 2") || !strings.Contains(string(raw), "failed") {
-		t.Errorf("failure body wrong: %q", raw)
+	seen := readArgs(t)
+	if !strings.Contains(seen, "exit 2") || !strings.Contains(seen, "failed") {
+		t.Errorf("failure body wrong: %q", seen)
 	}
 }
 
