@@ -98,11 +98,25 @@ func forwardInput(ctx context.Context, c *client.Client, stream uint32) {
 	}
 }
 
+// stdinChunkFrame bounds the raw bytes per session.input frame. The wire
+// caps a frame at 1 MiB (server maxMessageSize), and base64 inflates 4/3 —
+// a larger single frame makes the websocket read loop kill the whole
+// connection instead of erroring, which silently drops the session (caught
+// by the wire-level bug hunt: an 8 MiB paste terminated the connection).
+const stdinChunkFrame = 512 * 1024
+
 func sendInput(ctx context.Context, c *client.Client, stream uint32, data []byte) {
-	c.Send(ctx, wire.TypeSessionInput, wire.SessionInput{
-		Stream: stream,
-		Data:   base64.StdEncoding.EncodeToString(data),
-	})
+	for len(data) > 0 {
+		n := len(data)
+		if n > stdinChunkFrame {
+			n = stdinChunkFrame
+		}
+		c.Send(ctx, wire.TypeSessionInput, wire.SessionInput{
+			Stream: stream,
+			Data:   base64.StdEncoding.EncodeToString(data[:n]),
+		})
+		data = data[n:]
+	}
 }
 
 func pumpOutput(ctx context.Context, c *client.Client, stream uint32) (int, error) {
