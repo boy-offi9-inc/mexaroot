@@ -14,7 +14,15 @@ import (
 )
 
 const (
-	readLimit   = 1 << 20
+	// readLimit bounds one incoming frame. It must cover the largest
+	// response the server can legally send: a buffered exec carries up to
+	// 8 MiB stdout plus 8 MiB stderr in a single JSON frame, and JSON
+	// escaping can inflate binary bytes several-fold. A frame over the
+	// limit makes the websocket read loop close the connection instead of
+	// surfacing an error — which silently killed `exec` on any output over
+	// 1 MiB (caught by the wire-level bug hunt: `exec host -- cat big.log`
+	// died with "connection closed").
+	readLimit   = 64 << 20
 	eventBuffer = 256
 )
 
