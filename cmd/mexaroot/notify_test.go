@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,13 +9,31 @@ import (
 	"time"
 )
 
-// TestMain doubles as the fake notifier: when re-invoked by notifyDone with
-// MEXAROOT_TEST_NOTIFY_OUT set, it records its arguments and exits — the
-// cross-platform way to fake an external tool in tests (no shell scripts,
-// so the same fake runs on Windows CI).
+// TestMain doubles as the fake notifier and the fake clipboard tools: when
+// re-invoked by notifyDone with MEXAROOT_TEST_NOTIFY_OUT set, it records its
+// arguments and exits — the cross-platform way to fake an external tool in
+// tests (no shell scripts, so the same fake runs on Windows CI).
 func TestMain(m *testing.M) {
 	if out := os.Getenv("MEXAROOT_TEST_NOTIFY_OUT"); out != "" {
 		_ = os.WriteFile(out, []byte(strings.Join(os.Args[1:], " ")), 0o644)
+		os.Exit(0)
+	}
+	// Clipboard fakes (see clipboard_test.go): the invoking binary name
+	// selects the mode, so one test binary serves both tools. The hang mode
+	// backs the tool-timeout regression test.
+	base := strings.TrimSuffix(filepath.Base(os.Args[0]), filepath.Ext(os.Args[0]))
+	if os.Getenv("MEXAROOT_TEST_CLIP_HANG") != "" {
+		time.Sleep(10 * time.Minute)
+		os.Exit(0)
+	}
+	if strings.HasSuffix(base, "fake-clip-set") {
+		data, _ := io.ReadAll(os.Stdin)
+		_ = os.WriteFile(os.Getenv("MEXAROOT_TEST_CLIP_OUT"), data, 0o644)
+		os.Exit(0)
+	}
+	if strings.HasSuffix(base, "fake-clip-get") {
+		data, _ := os.ReadFile(os.Getenv("MEXAROOT_TEST_CLIP_IN"))
+		_, _ = os.Stdout.Write(data)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())

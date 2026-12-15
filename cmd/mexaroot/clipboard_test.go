@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,31 +15,29 @@ import (
 
 var nativeRuntimeID = native.New().Info().ID
 
-// clipboardStub stands in for termux-clipboard-get/set with tiny shell
-// scripts on PATH: the set tool writes stdin to $MEXAROOT_CLIP_OUT, the get
-// tool prints $MEXAROOT_CLIP_IN.
-func startClipboardStub(t *testing.T, with []byte) {
+// clipboardTestExe copies the test binary under a mode name so TestMain can
+// tell which fake is being invoked by argv (the same binary serves set, get
+// and hang modes; see TestMain in notify_test.go). No shell scripts, so the
+// fakes run on every CI OS.
+func clipboardTestExe(t *testing.T, mode string) string {
 	t.Helper()
-	dir := t.TempDir()
-
-	outFile := filepath.Join(t.TempDir(), "out.txt")
-	inFile := filepath.Join(t.TempDir(), "in.txt")
-	if err := os.WriteFile(inFile, with, 0o600); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	set := filepath.Join(dir, "mexaroot-fake-clip-set")
-	if err := os.WriteFile(set, []byte("#!/bin/sh\ncat > \"$MEXAROOT_CLIP_OUT\"\n"), 0o755); err != nil {
+	ext := filepath.Ext(exe)
+	fake := filepath.Join(t.TempDir(), "mexaroot-fake-clip-"+mode+ext)
+	if runtime.GOOS == "windows" {
+		// CopyFileContents via ReadFile/WriteFile is fine for test binaries.
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
 		t.Fatal(err)
 	}
-	get := filepath.Join(dir, "mexaroot-fake-clip-get")
-	if err := os.WriteFile(get, []byte("#!/bin/sh\ncat \"$MEXAROOT_CLIP_IN\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(fake, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	t.Setenv("MEXAROOT_CLIP_OUT", outFile)
-	t.Setenv("MEXAROOT_CLIP_IN", inFile)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return fake
 }
 
 func TestClipboardMissingTool(t *testing.T) {
@@ -66,13 +65,21 @@ func TestClipboardBadUsage(t *testing.T) {
 }
 
 func TestClipboardPasteAndCopyRoundTrip(t *testing.T) {
-	startClipboardStub(t, []byte("clipboard-payload-42"))
+	payload := []byte("clipboard-payload-42")
+	setExe := clipboardTestExe(t, "set")
+	getExe := clipboardTestExe(t, "get")
+	inFile := filepath.Join(t.TempDir(), "in.txt")
+	outFile := filepath.Join(t.TempDir(), "out.txt")
+	if err := os.WriteFile(inFile, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEXAROOT_TEST_CLIP_IN", inFile)
+	t.Setenv("MEXAROOT_TEST_CLIP_OUT", outFile)
 	origSet, origGet := clipboardSetCommand, clipboardGetCommand
-	clipboardSetCommand, clipboardGetCommand = "mexaroot-fake-clip-set", "mexaroot-fake-clip-get"
+	clipboardSetCommand, clipboardGetCommand = setExe, getExe
 	t.Cleanup(func() { clipboardSetCommand, clipboardGetCommand = origSet, origGet })
 
 	address := startTestServer(t, "secret")
-
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cl, err := client.Connect(ctx, address, "secret", "clip-test")
@@ -97,31 +104,60 @@ func TestClipboardPasteAndCopyRoundTrip(t *testing.T) {
 		t.Fatalf("copy: (%d, %v)", code, err)
 	}
 
-	data, err := os.ReadFile(os.Getenv("MEXAROOT_CLIP_OUT"))
+	data, err := os.ReadFile(outFile)
 	if err != nil {
-		t.Fatalf("read stub out: %v", err)
+		t.Fatalf("clipboard set-tool not invoked: %v", err)
 	}
 	if !strings.Contains(string(data), "clipboard-payload-42") {
-		t.Fatalf("clipboard stub got %q", data)
+		t.Fatalf("clipboard set-tool got %q", data)
+	}
+}
+
+func TestClipboardBinaryRefused(t *testing.T) {
+	setExe := clipboardTestExe(t, "set")
+	outFile := filepath.Join(t.TempDir(), "out.txt")
+	t.Setenv("MEXAROOT_TEST_CLIP_OUT", outFile)
+	origSet := clipboardSetCommand
+	clipboardSetCommand = setExe
+	t.Cleanup(func() { clipboardSetCommand = origSet })
+
+	address := startTestServer(t, "secret")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl, err := client.Connect(ctx, address, "secret", "clip-test")
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer cl.Close()
+
+	// A NUL byte makes the content binary; the clipboard must refuse it
+	// instead of silently corrupting it.
+	src := filepath.Join(t.TempDir(), "bin.txt")
+	if err := os.WriteFile(src, []byte{0x00, 0x01, 0x02}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, err := clipboardCommand(ctx, cl, []string{"copy", nativeRuntimeID, src})
+	_ = code
+	if err == nil || !strings.Contains(err.Error(), "not text") {
+		t.Fatalf("want binary refusal, got (%d, %v)", code, err)
 	}
 }
 
 func TestClipboardToolTimeout(t *testing.T) {
-	// A hung clipboard tool must not hold the command hostage: the shell is
-	// killed at the deadline and WaitDelay abandons the pipe even when a
-	// grandchild keeps it open (the classic hang).
-	dir := t.TempDir()
-	hang := filepath.Join(dir, "mexaroot-fake-clip-set")
-	if err := os.WriteFile(hang, []byte("#!/bin/sh\nsleep 600\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// A hung clipboard tool must not hold the command hostage: the process
+	// is killed at the deadline and WaitDelay abandons the pipe.
+	hangExe := clipboardTestExe(t, "hang")
+	t.Setenv("MEXAROOT_TEST_CLIP_HANG", "1")
 	origSet := clipboardSetCommand
-	clipboardSetCommand = "mexaroot-fake-clip-set"
+	clipboardSetCommand = hangExe
 	t.Cleanup(func() { clipboardSetCommand = origSet })
 
+	start := time.Now()
 	err := runClipboardTool(context.Background(), clipboardSetCommand, []byte("x"))
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("want timeout error, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 20*time.Second {
+		t.Fatalf("timeout took %s; the deadline did not surface", elapsed)
 	}
 }
