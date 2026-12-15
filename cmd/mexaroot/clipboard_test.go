@@ -130,14 +130,17 @@ func TestClipboardBinaryRefused(t *testing.T) {
 	}
 	defer cl.Close()
 
-	// A NUL byte makes the content binary; the clipboard must refuse it
-	// instead of silently corrupting it.
-	src := filepath.Join(t.TempDir(), "bin.txt")
+	// Stage a binary file through push (root-relative remote path, like the
+	// round trip) and then try to clipboard-copy it.
+	src := filepath.Join(t.TempDir(), "bin.bin")
 	if err := os.WriteFile(src, []byte{0x00, 0x01, 0x02}, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, err := clipboardCommand(ctx, cl, []string{"copy", nativeRuntimeID, src})
-	_ = code
+	remote := "tmp/mexaroot-clip-test/bin.txt"
+	if err := cl.Push(ctx, nativeRuntimeID, remote, src, 0o600); err != nil {
+		t.Fatalf("stage binary: %v", err)
+	}
+	code, err := clipboardCommand(ctx, cl, []string{"copy", nativeRuntimeID, remote})
 	if err == nil || !strings.Contains(err.Error(), "not text") {
 		t.Fatalf("want binary refusal, got (%d, %v)", code, err)
 	}

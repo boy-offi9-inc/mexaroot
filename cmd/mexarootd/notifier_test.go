@@ -28,7 +28,7 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func collectNotifier(t *testing.T, events [][3]string, wait time.Duration) string {
+func collectNotifier(t *testing.T, events [][3]string, wait time.Duration, done func(string) bool) string {
 	t.Helper()
 	var buf syncBuffer
 	notify := deviceNotifier(&buf, ui.NewStyler(false), false)
@@ -37,7 +37,7 @@ func collectNotifier(t *testing.T, events [][3]string, wait time.Duration) strin
 	}
 	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
-		if strings.Count(buf.String(), "\n") >= len(events) {
+		if done(buf.String()) {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -45,11 +45,25 @@ func collectNotifier(t *testing.T, events [][3]string, wait time.Duration) strin
 	return buf.String()
 }
 
+func allSeen(seeks ...string) func(string) bool {
+	return func(out string) bool {
+		for _, s := range seeks {
+			if !strings.Contains(out, s) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
 func TestDeviceNotifierEvents(t *testing.T) {
 	out := collectNotifier(t, [][3]string{
 		{"connected", "phone", "100.94.205.121"},
 		{"disconnected", "phone", "100.94.205.121"},
-	}, 500*time.Millisecond)
+	}, 500*time.Millisecond, allSeen(
+		"phone connected from 100.94.205.121",
+		"phone disconnected",
+	))
 	if !strings.Contains(out, "phone connected from 100.94.205.121") {
 		t.Fatalf("missing connected notice: %q", out)
 	}
