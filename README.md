@@ -201,6 +201,8 @@ mexaroot attach 3                              # re-attach to session 3; buffere
 mexaroot forward 8080 127.0.0.1 3000           # reach a dev server on the daemon device from the PC
 mexaroot push ubuntu report.pdf /root/         # file in
 mexaroot pull ubuntu /root/out.log out.log     # file out
+mexaroot clipboard copy host /root/token.txt   # remote file -> phone clipboard
+mexaroot clipboard paste host notes.txt        # phone clipboard -> remote file
 mexaroot status                                # version, protocol, capabilities, latency
 mexaroot doctor                                # checks each link in the chain, suggests fixes
 ```

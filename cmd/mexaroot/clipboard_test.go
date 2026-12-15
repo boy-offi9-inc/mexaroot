@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/boy-offi9-inc/mexaroot/internal/client"
+	"github.com/boy-offi9-inc/mexaroot/internal/runtimes/native"
+)
+
+var nativeRuntimeID = native.New().Info().ID
+
+// clipboardStub stands in for termux-clipboard-get/set with tiny shell
+// scripts on PATH: the set tool writes stdin to $MEXAROOT_CLIP_OUT, the get
+// tool prints $MEXAROOT_CLIP_IN.
+func startClipboardStub(t *testing.T, with []byte) {
+	t.Helper()
+	dir := t.TempDir()
+
+	outFile := filepath.Join(t.TempDir(), "out.txt")
+	inFile := filepath.Join(t.TempDir(), "in.txt")
+	if err := os.WriteFile(inFile, with, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	set := filepath.Join(dir, "mexaroot-fake-clip-set")
+	if err := os.WriteFile(set, []byte("#!/bin/sh\ncat > \"$MEXAROOT_CLIP_OUT\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	get := filepath.Join(dir, "mexaroot-fake-clip-get")
+	if err := os.WriteFile(get, []byte("#!/bin/sh\ncat \"$MEXAROOT_CLIP_IN\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("MEXAROOT_CLIP_OUT", outFile)
+	t.Setenv("MEXAROOT_CLIP_IN", inFile)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestClipboardMissingTool(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no clipboard tools anywhere
+	origSet, origGet := clipboardSetCommand, clipboardGetCommand
+	clipboardSetCommand, clipboardGetCommand = "mexaroot-fake-clip-set", "mexaroot-fake-clip-get"
+	t.Cleanup(func() { clipboardSetCommand, clipboardGetCommand = origSet, origGet })
+
+	code, err := clipboardCommand(context.Background(), nil, []string{"copy", "host", "/tmp/x"})
+	if code != 1 || err == nil {
+		t.Fatalf("want (1, error), got (%d, %v)", code, err)
+	}
+	if !strings.Contains(err.Error(), "mexaroot-fake-clip-set") {
+		t.Fatalf("error should name the missing tool: %v", err)
+	}
+}
+
+func TestClipboardBadUsage(t *testing.T) {
+	for _, args := range [][]string{nil, {"copy"}, {"paste", "host"}, {"shred", "host", "/x"}} {
+		code, err := clipboardCommand(context.Background(), nil, args)
+		if code != 2 || err == nil {
+			t.Fatalf("args %v: want (2, error), got (%d, %v)", args, code, err)
+		}
+	}
+}
+
+func TestClipboardPasteAndCopyRoundTrip(t *testing.T) {
+	startClipboardStub(t, []byte("clipboard-payload-42"))
+	origSet, origGet := clipboardSetCommand, clipboardGetCommand
+	clipboardSetCommand, clipboardGetCommand = "mexaroot-fake-clip-set", "mexaroot-fake-clip-get"
+	t.Cleanup(func() { clipboardSetCommand, clipboardGetCommand = origSet, origGet })
+
+	address := startTestServer(t, "secret")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl, err := client.Connect(ctx, address, "secret", "clip-test")
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer cl.Close()
+
+	// The native runtime root is the process root; use /tmp, writable
+	// everywhere the tests run.
+	remote := "tmp/mexaroot-clip-test/pasted.txt"
+
+	// paste: clipboard -> remote file
+	code, err := clipboardCommand(ctx, cl, []string{"paste", nativeRuntimeID, remote})
+	if code != 0 || err != nil {
+		t.Fatalf("paste: (%d, %v)", code, err)
+	}
+
+	// copy: remote file -> clipboard
+	code, err = clipboardCommand(ctx, cl, []string{"copy", nativeRuntimeID, remote})
+	if code != 0 || err != nil {
+		t.Fatalf("copy: (%d, %v)", code, err)
+	}
+
+	data, err := os.ReadFile(os.Getenv("MEXAROOT_CLIP_OUT"))
+	if err != nil {
+		t.Fatalf("read stub out: %v", err)
+	}
+	if !strings.Contains(string(data), "clipboard-payload-42") {
+		t.Fatalf("clipboard stub got %q", data)
+	}
+}
+
+func TestClipboardToolTimeout(t *testing.T) {
+	// A hung clipboard tool must not hold the command hostage: the shell is
+	// killed at the deadline and WaitDelay abandons the pipe even when a
+	// grandchild keeps it open (the classic hang).
+	dir := t.TempDir()
+	hang := filepath.Join(dir, "mexaroot-fake-clip-set")
+	if err := os.WriteFile(hang, []byte("#!/bin/sh\nsleep 600\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	origSet := clipboardSetCommand
+	clipboardSetCommand = "mexaroot-fake-clip-set"
+	t.Cleanup(func() { clipboardSetCommand = origSet })
+
+	err := runClipboardTool(context.Background(), clipboardSetCommand, []byte("x"))
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("want timeout error, got %v", err)
+	}
+}

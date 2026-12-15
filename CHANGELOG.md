@@ -7,6 +7,13 @@ version bumps.
 
 ## Unreleased
 
+### Added
+- `mexaroot clipboard copy|paste <runtime> <path>` syncs a runtime file with
+  the Termux clipboard: `copy` pulls a remote text file (1 MiB cap) into
+  `termux-clipboard-set`, `paste` pushes `termux-clipboard-get` into a remote
+  file. Without the `termux-api` package it prints one hint and fails without
+  touching the connection.
+
 ## v0.2.3 - 2026-12-14
 
 ### Fixed

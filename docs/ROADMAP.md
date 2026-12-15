@@ -58,7 +58,7 @@ remote use.
 - [ ] Port forwarding into a runtime (forward to hosts reachable from the daemon device shipped in v0.2.0; forwarding to services inside a distro still needs runtime-level routing)
 - [x] Session resume and reattach - shipped: sessions survive their connection for a detach grace window with output buffered while detached, `mexaroot sessions` lists them and `mexaroot attach STREAM` replays the buffer and continues (`session.list` / `session.attach`, `internal/server/sessions_resume.go`, verified E2E with the real daemon)
 - [ ] Distro lifecycle and hot reload - newly installed distros appear without restarting the daemon, plus list, install and remove
-- [ ] Clipboard sync and notifications - small phone-side conveniences, for example a notification when a long command finishes
+- [x] Clipboard sync and notifications - shipped: `exec --notify` fires a best-effort Termux notification with exit code and duration (" (cancelled)" on cancel), and `mexaroot clipboard copy|paste` syncs a runtime file with the Termux clipboard; both degrade to one honest hint without the `termux-api` package (verified E2E on-device)
 - [ ] Android companion app (Kotlin) - boot start, foreground service, QR pairing and a status tile; replaces the reliance on Termux:Boot
 - [ ] Boot start without the app - Termux:Boot instructions, once the details are verified
 
