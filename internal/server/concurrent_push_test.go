@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,11 +12,28 @@ import (
 
 	"github.com/boy-offi9-inc/mexaroot/internal/auth"
 	"github.com/boy-offi9-inc/mexaroot/internal/client"
+	"github.com/boy-offi9-inc/mexaroot/internal/runtimes"
 )
+
+// testfs is a file-root runtime confined to a temp dir, so the test works
+// on runners where the native root (/) is not writable.
+type testfs struct{ root string }
+
+func (r *testfs) Info() runtimes.Info {
+	return runtimes.Info{ID: "testfs", Kind: runtimes.KindTermux, Name: "Test FS", State: runtimes.StateAvailable}
+}
+func (r *testfs) Exec(context.Context, runtimes.ExecRequest) (runtimes.ExecResult, error) {
+	return runtimes.ExecResult{}, runtimes.ErrEmptyCommand
+}
+func (r *testfs) Root() string { return r.root }
 
 // Regression: concurrent pushes from separate connections lost every chunk
 // except one ("size mismatch: received 0 of N bytes").
 func TestConcurrentPushesAllByteExact(t *testing.T) {
+	registry := runtimes.NewRegistry()
+	if err := registry.Register(&testfs{root: t.TempDir()}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
 	store, err := auth.OpenStore(filepath.Join(t.TempDir(), "devices.json"))
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
@@ -26,7 +42,7 @@ func TestConcurrentPushesAllByteExact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	url := newTestServerConfig(t, Config{Addr: "127.0.0.1:0", Token: testToken, Registry: newTestRegistry(t), Devices: store})
+	url := newTestServerConfig(t, Config{Addr: "127.0.0.1:0", Token: testToken, Registry: registry, Devices: store})
 
 	const n = 4
 	type result struct {
@@ -56,14 +72,13 @@ func TestConcurrentPushesAllByteExact(t *testing.T) {
 				return
 			}
 			sum := sha256.Sum256(data)
-			_ = hex.EncodeToString(sum[:])
-			if err := cl.Push(context.Background(), "host", "conc/blob-"+string(rune('a'+i))+".bin", src, 0o600); err != nil {
+			if err := cl.Push(context.Background(), "testfs", "conc/blob-"+string(rune('a'+i))+".bin", src, 0o600); err != nil {
 				results[i] = result{name: "push", err: err}
 				return
 			}
 			// verify byte-exact through pull
 			dst := filepath.Join(t.TempDir(), "dst.bin")
-			if err := cl.Pull(context.Background(), "host", "conc/blob-"+string(rune('a'+i))+".bin", dst); err != nil {
+			if err := cl.Pull(context.Background(), "testfs", "conc/blob-"+string(rune('a'+i))+".bin", dst); err != nil {
 				results[i] = result{name: "pull", err: err}
 				return
 			}
