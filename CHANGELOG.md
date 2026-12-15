@@ -7,6 +7,8 @@ version bumps.
 
 ## Unreleased
 
+## v0.2.3 - 2026-12-14
+
 ### Fixed
 - Oversized shell input no longer kills the session: stdin is chunked into
   512 KiB frames, so pasting megabytes into `mexaroot shell` keeps the
