@@ -113,7 +113,14 @@ const clipboardToolTimeout = 10 * time.Second
 func runClipboardTool(ctx context.Context, name string, input []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, clipboardToolTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name)
+	// Resolve through executil.Find, never the bare name: exec.CommandContext
+	// looks a bare name up through exec.LookPath, which reaches faccessat2 on
+	// arm64 and dies under Termux's seccomp filter (see internal/executil).
+	path, err := executil.Find(name)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	cmd := exec.CommandContext(ctx, path)
 	// Killing the shell leaves its children (sleep 600 in the hunt battery)
 	// holding the stdout pipe open; WaitDelay forces the pipe readers to
 	// give up so the deadline actually surfaces.
@@ -131,7 +138,11 @@ func runClipboardTool(ctx context.Context, name string, input []byte) error {
 func runClipboardToolOutput(ctx context.Context, name string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, clipboardToolTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name)
+	path, err := executil.Find(name)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	cmd := exec.CommandContext(ctx, path)
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
