@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/boy-offi9-inc/mexaroot/internal/executil"
 	"os"
 	"os/exec"
 	"strings"
@@ -49,7 +50,9 @@ func scanExecFlags(argv []string) (cmdArgv []string, stream, notify bool) {
 // never propagate: a notification failure must not turn an exiting-zero
 // command into a failing mexaroot run.
 func notifyDone(title string, started time.Time, exitCode int) {
-	path, err := exec.LookPath(notifyCommand)
+	// executil.Find, not exec.LookPath: LookPath reaches faccessat2 on arm64,
+	// which Termux's seccomp filter kills with SIGSYS (see internal/executil).
+	path, err := executil.Find(notifyCommand)
 	if err != nil {
 		fmt.Fprint(os.Stderr, notifyHint)
 		return

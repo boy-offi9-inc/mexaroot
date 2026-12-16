@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/boy-offi9-inc/mexaroot/internal/executil"
 	"os"
 	"os/exec"
 	"strings"
@@ -48,7 +49,9 @@ func clipboardCommand(ctx context.Context, c *client.Client, args []string) (int
 	} else {
 		which = clipboardGetCommand
 	}
-	if _, err := exec.LookPath(which); err != nil {
+	// executil.Find, not exec.LookPath: LookPath reaches faccessat2 on arm64,
+	// which Termux's seccomp filter kills with SIGSYS (see internal/executil).
+	if _, err := executil.Find(which); err != nil {
 		fmt.Fprint(os.Stderr, clipboardHint)
 		return 1, fmt.Errorf("termux-api tool %s not found", which)
 	}
