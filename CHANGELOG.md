@@ -7,6 +7,8 @@ version bumps.
 
 ## Unreleased
 
+## v0.2.4 - 2026-12-16
+
 ### Added
 - `mexaroot clipboard copy|paste <runtime> <path>` syncs a runtime file with
   the Termux clipboard: `copy` pulls a remote text file (1 MiB cap) into
