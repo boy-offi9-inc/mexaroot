@@ -7,6 +7,20 @@ version bumps.
 
 ## Unreleased
 
+### Fixed
+- Clipboard sync and `exec --notify` crashed the client on Termux with
+  `SIGSYS: bad system call`: their `termux-clipboard-*` and
+  `termux-notification` lookups and invocations reached `faccessat2`
+  (arm64 syscall 439) through `exec.LookPath` and bare-name
+  `exec.CommandContext`, which Termux's seccomp filter kills. All
+  client-side helper lookups now resolve through `internal/executil`
+  and exec absolute paths.
+- A daemon running on Termux crashed with the same SIGSYS whenever a
+  client exec'd a bare command name: `hostexec` passed the name to
+  `exec.CommandContext` unchanged, triggering the same eager LookPath.
+  Bare names are now resolved with `executil.Find` (separator-containing
+  names pass through; failed lookups keep the not-found error).
+
 ## v0.2.4 - 2026-12-16
 
 ### Added
