@@ -10,10 +10,29 @@ import (
 	"sort"
 	"time"
 
+	"github.com/boy-offi9-inc/mexaroot/internal/executil"
 	"github.com/boy-offi9-inc/mexaroot/internal/runtimes"
+	"path/filepath"
 )
 
 const waitDelay = 2 * time.Second
+
+// resolveName turns a bare command name into an absolute path before exec.
+// exec.Command/CommandContext with a bare name runs LookPath eagerly, which
+// reaches faccessat2 (arm64 syscall 439) and dies under Termux's seccomp
+// filter with SIGSYS — fatal when the daemon itself runs on the phone. See
+// internal/executil. Names containing a separator skip LookPath in the
+// standard library and are safe to pass through. If the lookup fails, the
+// bare name is returned so the exec fails with the usual not-found error.
+func resolveName(name string) string {
+	if name == "" || filepath.Base(name) != name {
+		return name
+	}
+	if p, err := executil.Find(name); err == nil {
+		return p
+	}
+	return name
+}
 
 type Command struct {
 	Name    string
@@ -35,7 +54,7 @@ func Run(ctx context.Context, c Command) (runtimes.ExecResult, error) {
 
 	// Running the client's chosen binary is the product: argv exec, no
 	// shell, and the caller is already authenticated.
-	cmd := exec.CommandContext(ctx, c.Name, c.Args...) // codeql[go/command-injection] direct argv exec of the authenticated client's own request, no shell
+	cmd := exec.CommandContext(ctx, resolveName(c.Name), c.Args...) // codeql[go/command-injection] direct argv exec of the authenticated client's own request, no shell
 	cmd.Dir = c.Dir
 	cmd.Env = c.Env
 	cmd.WaitDelay = waitDelay
@@ -105,7 +124,7 @@ func RunStream(ctx context.Context, c Command, stdout, stderr io.Writer) (runtim
 		defer cancel()
 	}
 
-	cmd := exec.CommandContext(ctx, c.Name, c.Args...) // codeql[go/command-injection] direct argv exec of the authenticated client's own request, no shell
+	cmd := exec.CommandContext(ctx, resolveName(c.Name), c.Args...) // codeql[go/command-injection] direct argv exec of the authenticated client's own request, no shell
 	cmd.Dir = c.Dir
 	cmd.Env = c.Env
 	cmd.WaitDelay = waitDelay

@@ -32,7 +32,7 @@ func StartPTY(c Command, cols, rows int) (runtimes.Session, error) {
 	}
 
 	// Same contract as hostexec.Run: direct argv exec, no shell.
-	cmd := exec.Command(c.Name, c.Args...) // codeql[go/command-injection] direct argv exec of the authenticated client's own request, no shell
+	cmd := exec.Command(resolveName(c.Name), c.Args...) // codeql[go/command-injection] direct argv exec of the authenticated client's own request, no shell
 	cmd.Dir = c.Dir
 	cmd.Env = c.Env
 
