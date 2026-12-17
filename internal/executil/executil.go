@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -64,6 +65,12 @@ func isExecutable(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return false
+	}
+	if runtime.GOOS == "windows" {
+		// Windows has no exec permission bits; os/exec.LookPath checks only
+		// existence there, so Find must too — otherwise every helper lookup
+		// fails and Windows CI breaks.
+		return true
 	}
 	return info.Mode().Perm()&0o111 != 0
 }
