@@ -7,6 +7,8 @@ version bumps.
 
 ## Unreleased
 
+## v0.2.5 - 2026-12-17
+
 ### Fixed
 - Clipboard sync and `exec --notify` crashed the client on Termux with
   `SIGSYS: bad system call`: their `termux-clipboard-*` and
